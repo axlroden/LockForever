@@ -1,0 +1,454 @@
+-- Pytte Lock - core: saved settings with profiles, one event dispatcher for all
+-- modules, settings plumbing, announcements, group roster and slash commands.
+local ADDON, ns = ...
+local PL = LibStub("AceAddon-3.0"):NewAddon("PytteLock", "AceConsole-3.0", "AceEvent-3.0")
+local LDB     = LibStub("LibDataBroker-1.1", true)
+local LDBIcon = LibStub("LibDBIcon-1.0", true)
+ns.PL, ns.ADDON = PL, ADDON
+
+local format, floor, max = string.format, math.floor, math.max
+-- Values the client hides from addons (combat, encounters) are "secret";
+-- comparing or doing math on them errors, so every reader checks first.
+local issecret = issecretvalue or function() return false end
+ns.issecret = issecret
+local SendChat = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
+
+ns.TAG = "|cff9482c9Pytte Lock|r"
+-- Everything is for warlocks: on other classes nothing is built, no events are
+-- registered and the slash command only says so.
+ns.IS_WARLOCK = select(2, UnitClass("player")) == "WARLOCK"
+function ns.Print(msg) print(ns.TAG .. ": " .. msg) end
+function ns.Version() return (C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata)(ADDON, "Version") or "" end
+
+--==========================================================================
+--  SETTINGS
+--==========================================================================
+
+ns.defaults = {
+	profile = {
+		-- General
+		announce = "AUTO",        -- AUTO (raid > party), RAID, PARTY, SAY, NONE
+		whisperTarget = true,
+		minimap = { hide = false },
+		scale = 1,
+		unlocked = false,         -- show handles and let the HUD frames be dragged
+		clickSound = true,
+		loginMessage = true,
+		-- Stats panel
+		stats = {
+			enabled = true, pos = nil,
+			show = { shadow = true, fire = true, crit = true, hit = true, mp5 = true, resists = true,
+				debuffs = true, shards = true, healthstone = true, soulstone = true, gold = true },
+			undead = true,        -- add Naxx undead spell damage (oil, Undead Cleansing gloves, Dawn, Champion)
+			clickMenu = true,     -- clicking the panel opens the summon menu
+		},
+		-- Summon queue
+		summon = {
+			enabled = true, pos = nil,
+			keywords = "123, summon, summ, sum",
+			exact = true,         -- message must be just the keyword (otherwise: contains it)
+			listen = { PARTY = true, RAID = true, SAY = true, YELL = false, WHISPER = true, GUILD = false },
+			groupOnly = true,
+			autoOpen = true,
+			msg = "Summoning %t",
+			whisper = "",         -- empty = no whisper
+			doneAfter = 60,       -- seconds to keep a summoned entry before removing it
+		},
+		-- Soulstone
+		soulstone = {
+			enabled = true,
+			msg = "Soulstone on %t",
+			whisper = "",         -- empty = no whisper
+			died = true,          -- print when the stoned player dies
+		},
+		-- Proc bar
+		procs = {
+			enabled = true, pos = nil,
+			attach = true,        -- sit just above the Cooldown Manager
+			x = 0, y = 0,         -- offset from the Cooldown Manager
+			size = 40,
+			tracked = {},         -- key -> true/false; unset = the entry's default
+			custom = "",          -- extra buff names or spell ids, comma separated
+		},
+		-- Pet button
+		pets = {
+			enabled = true, pos = nil,
+			size = 36,
+			last = nil,           -- spell id of the demon summoned last (left-click resummons it)
+		},
+		-- Trade window
+		trade = {
+			healthstone = true,   -- "Give Healthstone" button under the trade window
+		},
+		-- Channel tick marks on the cast bar (Ticks.lua)
+		ticks = {
+			enabled = true,
+			onEllesmere = false,  -- also on EllesmereUI's Resource Bars cast bar (it marks them itself)
+			color = { 1, 1, 1, 0.75 },
+		},
+		-- Wrack bar (Wrack.lua)
+		wrack = {
+			enabled = true, pos = nil,
+			attach = true,        -- sit just above the cast bar (EllesmereUI's or Blizzard's), as wide
+			width = 260, height = 14,
+			gap = 1.5,            -- a gap is at least this long (seconds): what you want to fit in
+			gapDots = { corruption = true, agony = true, siphon = true },   -- bonus ticks that break a gap
+			showTicks = true,     -- bonus tick lines with their letter
+			showCount = true,     -- landed / coming
+		},
+		-- Soul shard cleanup (Shards.lua)
+		shards = {
+			enabled = true,
+			keep = 20,            -- shards to keep (taken from Soul Shard Auto Deleter the first time)
+			keepSoulBag = true,   -- never delete from a soul bag
+			anyKey = false,       -- any key instead of movement keys only
+			inCombat = false,     -- also delete in combat
+			imported = false,
+		},
+	},
+}
+
+-- Setting values are addressed by dotted paths: "summon.keywords".
+function ns.Get(path)
+	local t = ns.db.profile
+	for k in path:gmatch("[^.]+") do
+		if type(t) ~= "table" then return nil end
+		t = t[k]
+	end
+	return t
+end
+
+local function SetPath(path, value)
+	local t, last = ns.db.profile, nil
+	for k in path:gmatch("[^.]+") do
+		if last then
+			if type(t[last]) ~= "table" then t[last] = {} end
+			t = t[last]
+		end
+		last = k
+	end
+	t[last] = value
+end
+
+local function Trim(s) return s and (tostring(s):gsub("^%s+", ""):gsub("%s+$", "")) or "" end
+ns.Trim = Trim
+local function NonEmpty(v) v = Trim(v); if v ~= "" then return v end end
+local function Seconds(v) v = tonumber(v); if v and v >= 0 then return floor(v) end end
+
+local VALIDATE = {
+	["summon.keywords"] = NonEmpty, ["summon.msg"] = NonEmpty, ["summon.whisper"] = Trim,
+	["soulstone.msg"] = NonEmpty, ["soulstone.whisper"] = Trim,
+	["summon.doneAfter"] = Seconds, ["shards.keep"] = Seconds,
+}
+
+-- The one place settings change (options pages, windows, slash commands).
+function ns.Set(path, value)
+	if VALIDATE[path] then value = VALIDATE[path](value) end
+	if value == nil then return false end
+	SetPath(path, value)
+	ns.Apply()
+	return true
+end
+
+ns.modules = {}
+function ns.Module(name)
+	local m = { name = name }
+	ns.modules[#ns.modules + 1] = m
+	return m
+end
+
+-- Re-applies everything after a setting or profile change.
+function ns.Apply()
+	if LDBIcon then
+		if ns.db.profile.minimap.hide then LDBIcon:Hide("PytteLock") else LDBIcon:Show("PytteLock") end
+	end
+	ns.UI.RepaintAll()
+	for _, m in ipairs(ns.modules) do if m.Apply then m:Apply() end end
+	if ns.RefreshOptions then ns.RefreshOptions() end
+end
+
+function ns.SoundOn() return ns.db and ns.db.profile.clickSound end
+
+--==========================================================================
+--  EVENTS  (modules subscribe with ns.On; one AceEvent registration each)
+--==========================================================================
+
+local handlers = {}
+function ns.On(event, fn)
+	if not handlers[event] then
+		handlers[event] = {}
+		if PL.registered then PL:RegisterEvent(event, "Dispatch") end
+	end
+	tinsert(handlers[event], fn)
+end
+
+function PL:Dispatch(event, ...)
+	for _, fn in ipairs(handlers[event]) do fn(...) end
+end
+
+-- Readable(...) is false when any value is nil or secret.
+function ns.Readable(...)
+	for i = 1, select("#", ...) do
+		local v = select(i, ...)
+		if issecret(v) or v == nil then return false end
+	end
+	return true
+end
+
+--==========================================================================
+--  CHAT OUT
+--==========================================================================
+
+local function Escape(msg) return (tostring(msg):gsub("|", "||")) end
+
+function ns.GroupChannel()
+	if IsInRaid() then return "RAID" elseif IsInGroup() then return "PARTY" end
+end
+
+-- %t target, %z zone, %n count, %l list.
+function ns.Expand(template, vars)
+	return (template:gsub("%%(%a)", function(k) return vars[k] and tostring(vars[k]) or ("%" .. k) end))
+end
+
+-- Say/Yell outside instances need a click; from events it falls back to the group.
+function ns.Announce(msg, fromClick)
+	local mode, ch = ns.db.profile.announce, nil
+	if mode == "AUTO" then ch = ns.GroupChannel()
+	elseif mode == "RAID" then ch = IsInRaid() and "RAID" or ns.GroupChannel()
+	elseif mode == "PARTY" then ch = IsInGroup() and "PARTY" or nil
+	elseif mode == "SAY" then ch = (fromClick or IsInInstance()) and "SAY" or ns.GroupChannel()
+	end
+	if ch then SendChat(Escape(msg), ch) end
+	return ch
+end
+
+-- An empty whisper message means no whisper.
+function ns.Whisper(name, msg)
+	if Trim(msg) == "" or not ns.db.profile.whisperTarget then return end
+	local to = ns.FullName(name)
+	if to and to ~= ns.UnitFullName("player") and to ~= UnitName("player") then
+		SendChat(Escape(msg), "WHISPER", nil, to)
+	end
+end
+
+--==========================================================================
+--  NAMES AND GROUP ROSTER
+--==========================================================================
+
+-- WoW Forever names contain a space ("Pytte Soulreaper") that chat senders may
+-- carry as a hyphen, and cross-realm names add "-Realm". Keys normalize both.
+function ns.NameKey(name)
+	return (name:gsub("%-", " "):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", ""):lower())
+end
+function ns.DisplayName(name)
+	return (name:gsub("%-", " "):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", ""))
+end
+
+-- A unit's full name. On WoW Forever UnitName's second value is the surname
+-- (retail: the realm); whispers and the summon list need "First Surname".
+function ns.UnitFullName(unit)
+	local ok, name, second = pcall(UnitName, unit)
+	if not ok or not ns.Readable(name) or name == "" then return nil end
+	if ns.Readable(second) and second ~= "" then
+		local tail = " " .. second
+		if name:sub(-#tail) ~= tail then name = name .. tail end
+	end
+	return name
+end
+
+local roster = {}   -- name key -> unit token
+local function BuildRoster()
+	wipe(roster)
+	local prefix, n = IsInRaid() and "raid" or "party", IsInRaid() and 40 or 4
+	local function add(unit)
+		if not UnitExists(unit) then return end
+		local name = ns.UnitFullName(unit)
+		if name then roster[ns.NameKey(name)] = unit end
+	end
+	add("player")
+	for i = 1, n do add(prefix .. i) end
+end
+ns.On("GROUP_ROSTER_UPDATE", BuildRoster)
+ns.On("PLAYER_ENTERING_WORLD", BuildRoster)
+
+-- Unit token for a player name in the group (exact, then ignoring a realm).
+function ns.UnitFor(name)
+	if not ns.Readable(name) then return nil end
+	local key = ns.NameKey(name)
+	if roster[key] then return roster[key] end
+	for k, unit in pairs(roster) do
+		if k:sub(1, #key + 1) == key .. " " or key:sub(1, #k + 1) == k .. " " then return unit end
+	end
+end
+ns.BuildRoster = BuildRoster
+
+-- "First Surname" for a name from chat, a spell target or a unit: group members
+-- by their unit, others cleaned up (a "-Realm" dropped, "First-Surname" spaced).
+-- Forever has no realms, so this is also the whisper target.
+function ns.FullName(name)
+	if not ns.Readable(name) or name == "" then return nil end
+	local unit = ns.UnitFor(name)
+	local full = unit and ns.UnitFullName(unit)
+	if full then return full end
+	if name:find(" ") then name = name:gsub("%-.*$", "") end
+	return ns.DisplayName(name)
+end
+
+--==========================================================================
+--  SPELLS AND ITEMS
+--==========================================================================
+
+-- Localized spell name from an id (nil if the id doesn't exist on this client).
+function ns.SpellName(id)
+	local ok, name = pcall(C_Spell.GetSpellName, id)
+	if ok and ns.Readable(name) then return name end
+end
+
+function ns.SpellIcon(id)
+	local ok, icon = pcall(C_Spell.GetSpellTexture, id)
+	if ok and ns.Readable(icon) then return icon end
+	return 134400   -- question mark
+end
+
+function ns.ItemCount(ids)
+	local n = 0
+	for _, id in ipairs(ids) do
+		local c = (C_Item and C_Item.GetItemCount or GetItemCount)(id)
+		if ns.Readable(c) then n = n + c end
+	end
+	return n
+end
+
+ns.SOUL_SHARD = 6265
+ns.HEALTHSTONES = { 5512, 19004, 19005, 5511, 19006, 19007, 5509, 19008, 19009, 5510, 19010, 19011, 9421, 19012, 19013 }
+ns.SOULSTONES = { 5232, 16892, 16893, 16895, 16896 }
+
+-- Seconds left on the first soulstone item's cooldown (0 = ready), or nil if none.
+function ns.SoulstoneItemCooldown()
+	for _, id in ipairs(ns.SOULSTONES) do
+		if ns.ItemCount({ id }) > 0 then
+			local start, duration = C_Container.GetItemCooldown(id)
+			if not ns.Readable(start, duration) then return nil end
+			return start > 0 and max(0, start + duration - GetTime()) or 0
+		end
+	end
+end
+
+function ns.FormatTime(s)
+	s = max(0, s)
+	if s >= 3600 then return format("%dh", floor(s / 3600)) end
+	if s >= 60 then return format("%dm", floor(s / 60)) end
+	return format("%ds", floor(s))
+end
+
+--==========================================================================
+--  SLASH COMMANDS AND MINIMAP
+--==========================================================================
+
+local HELP = {
+	"/plock  - open the settings",
+	"/plock summon  - show/hide the summon queue",
+	"/plock menu  - show/hide the summon menu (your group, click to summon)",
+	"/plock stats  - show/hide the stats panel",
+	"/plock procs  - preview the proc bar (shows the procs you can get)",
+	"/plock auras  - list your buffs with their spell ids",
+	"/plock wrack  - show a sample Wrack channel on the Wrack bar",
+	"/plock gold [reset]  - gold earned / spent this session (reset starts over)",
+	"/plock unlock | lock  - move the stats panel, proc bar, pet button and queue",
+	"/plock profile <name>  - switch to (or create) a profile",
+	"/plock resetpos  - put every frame back in its default spot",
+}
+
+function PL:SlashCmd(input)
+	local cmd, rest = self:GetArgs(input, 2)
+	cmd = cmd and cmd:lower() or ""
+	if cmd == "" or cmd == "options" or cmd == "config" or cmd == "settings" then
+		ns.OpenOptions()
+	elseif cmd == "summon" or cmd == "queue" then
+		ns.ToggleQueue()
+	elseif cmd == "menu" then
+		ns.ToggleSummonMenu()
+	elseif cmd == "stats" then
+		ns.Set("stats.enabled", not ns.Get("stats.enabled"))
+	elseif cmd == "procs" then
+		ns.ToggleProcPreview()
+	elseif cmd == "auras" then
+		ns.ListPlayerAuras()
+	elseif cmd == "wrack" then
+		ns.WrackTest()
+	elseif cmd == "gold" then
+		if rest and Trim(rest):lower() == "reset" then ns.GoldReset(); ns.Print("gold session started over.") end
+		ns.GoldPrint()
+	elseif cmd == "unlock" or cmd == "lock" then
+		ns.Set("unlocked", cmd == "unlock")
+		ns.Print(cmd == "unlock" and "Frames unlocked - drag them, then /plock lock." or "Frames locked.")
+	elseif cmd == "profile" and rest and Trim(rest) ~= "" then
+		ns.db:SetProfile(Trim(rest))
+		ns.Print("Profile: " .. ns.db:GetCurrentProfile())
+	elseif cmd == "resetpos" then
+		ns.ResetPositions()
+	else
+		ns.Print("commands:")
+		for _, line in ipairs(HELP) do print("  " .. line) end
+	end
+end
+
+function ns.ResetPositions()
+	ns.db.profile.stats.pos, ns.db.profile.summon.pos = nil, nil
+	ns.db.profile.summon.menuPos = nil
+	ns.db.profile.pets.pos = nil
+	ns.db.profile.wrack.pos, ns.db.profile.wrack.attach = nil, true
+	ns.db.profile.procs.pos, ns.db.profile.procs.attach = nil, true
+	ns.db.profile.procs.x, ns.db.profile.procs.y = 0, 0
+	ns.Apply()
+	ns.Print("Frame positions reset.")
+end
+
+--==========================================================================
+--  LIFECYCLE
+--==========================================================================
+
+function PL:OnInitialize()
+	if not ns.IS_WARLOCK then
+		self:SetEnabledState(false)
+		for _, name in ipairs({ "plock", "pyttelock" }) do
+			self:RegisterChatCommand(name, function() ns.Print("is a warlock addon, so it stays off on this character.") end)
+		end
+		return
+	end
+	ns.db = LibStub("AceDB-3.0"):New("PytteLockDB", ns.defaults, true)
+	for _, cb in ipairs({ "OnProfileChanged", "OnProfileCopied", "OnProfileReset" }) do
+		ns.db.RegisterCallback(ns, cb, function() ns.Apply() end)
+	end
+	for _, m in ipairs(ns.modules) do if m.Init then m:Init() end end
+
+	if LDB and LDBIcon then
+		LDBIcon:Register("PytteLock", LDB:NewDataObject("PytteLock", {
+			type = "launcher", text = "Pytte Lock", icon = ns.UI.ICON,
+			OnClick = function(_, button)
+				if button == "RightButton" then ns.OpenOptions()
+				elseif IsShiftKeyDown() then ns.Set("unlocked", not ns.Get("unlocked"))
+				else ns.ToggleQueue() end
+			end,
+			OnTooltipShow = function(tt)
+				tt:AddLine("Pytte Lock  " .. ns.Version())
+				tt:AddLine("|cffffffffLeft-click:|r summon queue")
+				tt:AddLine("|cffffffffShift-click:|r " .. (ns.Get("unlocked") and "lock" or "unlock") .. " frames")
+				tt:AddLine("|cffffffffRight-click:|r settings")
+				tt:AddLine("|cff9ba7c8Profile: " .. ns.db:GetCurrentProfile() .. "|r")
+			end,
+		}), ns.db.profile.minimap)
+	end
+	for _, name in ipairs({ "plock", "pyttelock" }) do self:RegisterChatCommand(name, "SlashCmd") end
+	if ns.BuildOptions then ns.BuildOptions() end
+end
+
+function PL:OnEnable()
+	self.registered = true
+	for event in pairs(handlers) do self:RegisterEvent(event, "Dispatch") end
+	for _, m in ipairs(ns.modules) do if m.Enable then m:Enable() end end
+	ns.Apply()
+	if ns.db.profile.loginMessage then
+		ns.Print("loaded. |cff59f0dc/plock|r for settings, |cff59f0dc/plock summon|r for the summon queue.")
+	end
+end

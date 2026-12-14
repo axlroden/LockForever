@@ -1,0 +1,469 @@
+-- Pytte Lock - UI kit in the NaowhForever house look. Follows NaowhForever's
+-- live theme and fonts when it is loaded, otherwise its "Midnight" palette.
+local _, ns = ...
+local UI = {}
+ns.UI = UI
+
+local format, floor, max = string.format, math.floor, math.max
+
+local FALLBACK_THEME = {
+	bg         = { r = 0x0b / 255, g = 0x10 / 255, b = 0x20 / 255 },
+	panel      = { r = 0x15 / 255, g = 0x1c / 255, b = 0x30 / 255 },
+	line       = { r = 0x2a / 255, g = 0x35 / 255, b = 0x50 / 255 },
+	fg         = { r = 0xee / 255, g = 0xf2 / 255, b = 0xff / 255 },
+	muted      = { r = 0x9b / 255, g = 0xa7 / 255, b = 0xc8 / 255 },
+	accent     = { r = 0x5b / 255, g = 0x8c / 255, b = 0xff / 255 },
+	accentSoft = { r = 0x8f / 255, g = 0xb0 / 255, b = 0xff / 255 },
+}
+UI.GOOD    = { r = 0.30, g = 0.82, b = 0.48 }   -- Naowh "have" green
+UI.BAD     = { r = 0.97, g = 0.44, b = 0.44 }   -- Naowh red
+UI.WARN    = { r = 0.98, g = 0.80, b = 0.08 }   -- Naowh "time low" amber
+UI.SHADOW  = { r = 0.67, g = 0.40, b = 1.00 }   -- warlock purple
+local FALLBACK_MEDIA = { chevron = "Interface\\Buttons\\Arrow-Down-Up", cog = "Interface\\Buttons\\UI-OptionsButton" }
+
+UI.HEADER, UI.PAD, UI.FOOTER = 52, 12, 20
+UI.CARD_PAD, UI.CARD_GAP, UI.CARD_TITLE = 10, 8, 30
+local HEADER, PAD, CARD_PAD, CARD_GAP = UI.HEADER, UI.PAD, UI.CARD_PAD, UI.CARD_GAP
+local DISABLED_ALPHA, BACKDROP_ALPHA, CARD_FILL, CARD_EDGE = 0.4, 0.97, 0.035, 0.7
+UI.ICON = "Interface\\Icons\\Spell_Shadow_SoulGem"
+
+local function Naowh()
+	local N = _G.NaowhForever
+	if type(N) == "table" and type(N.THEME) == "table" then return N end
+end
+
+function UI.Theme()
+	local T = Naowh() and _G.NaowhForever.THEME
+	if T and T.bg and T.fg and T.accent then return T end
+	return FALLBACK_THEME
+end
+local Theme = UI.Theme
+
+function UI.FontPath(heading)
+	local N = Naowh()
+	local fn = N and (heading and N.HeadingFontPath or N.UIFontPath)
+	if fn then
+		local ok, path = pcall(fn)
+		if ok and type(path) == "string" and path ~= "" then return path end
+	end
+	return STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
+end
+local FontPath = UI.FontPath
+
+function UI.Px(region)
+	return PixelUtil.GetPixelToUIUnitFactor() / max(region:GetEffectiveScale(), 0.01)
+end
+local Px = UI.Px
+
+function UI.Hex(c)
+	return format("|cff%02x%02x%02x", floor(c.r * 255 + 0.5), floor(c.g * 255 + 0.5), floor(c.b * 255 + 0.5))
+end
+local Hex = UI.Hex
+
+function UI.SetRGB(fs, c) fs:SetTextColor(c.r, c.g, c.b, 1) end
+local SetRGB = UI.SetRGB
+
+-- Widgets register a painter; RepaintAll re-runs them (theme, font, scale).
+local painters = {}
+function UI.Paint(fn)
+	painters[#painters + 1] = fn
+	fn(Theme())
+end
+local Paint = UI.Paint
+function UI.RepaintAll()
+	local T = Theme()
+	for i = 1, #painters do painters[i](T) end
+end
+
+function UI.Border(frame, layer)
+	local e = {}
+	for i = 1, 4 do e[i] = frame:CreateTexture(nil, layer or "BORDER", nil, 7) end
+	e[1]:SetPoint("TOPLEFT"); e[1]:SetPoint("TOPRIGHT")
+	e[2]:SetPoint("BOTTOMLEFT"); e[2]:SetPoint("BOTTOMRIGHT")
+	e[3]:SetPoint("TOPLEFT"); e[3]:SetPoint("BOTTOMLEFT")
+	e[4]:SetPoint("TOPRIGHT"); e[4]:SetPoint("BOTTOMRIGHT")
+	local border = {}
+	function border.SetColor(_, r, g, b, a) for i = 1, 4 do e[i]:SetColorTexture(r, g, b, a or 1) end end
+	function border.Fit()
+		local p = Px(frame)
+		e[1]:SetHeight(p); e[2]:SetHeight(p); e[3]:SetWidth(p); e[4]:SetWidth(p)
+	end
+	border.Fit()
+	return border
+end
+local Border = UI.Border
+
+-- colorKey: a theme key repainted with the theme, or nil for caller-set color.
+function UI.Text(parent, size, colorKey, heading, justify)
+	local fs = parent:CreateFontString(nil, "OVERLAY")
+	if heading then fs:SetShadowColor(0, 0, 0, 1); fs:SetShadowOffset(1, -1) end
+	if justify then fs:SetJustifyH(justify) end
+	Paint(function(T)
+		fs:SetFont(FontPath(heading), size, "")
+		if colorKey then SetRGB(fs, T[colorKey] or T.fg) end
+	end)
+	return fs
+end
+local Text = UI.Text
+
+local function Click()
+	if ns.SoundOn and ns.SoundOn() and SOUNDKIT and SOUNDKIT.U_CHAT_SCROLL_BUTTON then PlaySound(SOUNDKIT.U_CHAT_SCROLL_BUTTON) end
+end
+UI.Click = Click
+
+function UI.Icon(parent, name, size)
+	local tex, N = parent:CreateTexture(nil, "OVERLAY"), Naowh()
+	tex:SetSize(size, size)
+	if N and N.MEDIA then tex:SetTexture(N.MEDIA .. name, nil, nil, "TRILINEAR") else tex:SetTexture(FALLBACK_MEDIA[name]) end
+	Paint(function(T) tex:SetVertexColor(T.muted.r, T.muted.g, T.muted.b, 1) end)
+	return tex, N and N.MEDIA
+end
+local Icon = UI.Icon
+
+local function ButtonRest(btn)
+	local T = Theme()
+	if btn.hud then
+		-- On a HUD box (chat-colored): dark and see-through like the box itself.
+		btn.bg:SetColorTexture(0, 0, 0, 0.35)
+		btn.border:SetColor(0, 0, 0, 0.9)
+		SetRGB(btn.label, T.fg)
+		return
+	end
+	local fill = btn.primary and T.accent or T.panel
+	btn.bg:SetColorTexture(fill.r, fill.g, fill.b, btn.primary and 1 or 0.9)
+	local edge = btn.primary and T.accent or T.line
+	btn.border:SetColor(edge.r, edge.g, edge.b, 1)
+	SetRGB(btn.label, btn.primary and T.bg or T.fg)
+end
+
+-- Marks a button as sitting on a HUD box and repaints it.
+function UI.HudButton(btn)
+	btn.hud = true
+	ButtonRest(btn)
+	return btn
+end
+
+local function ButtonHover(btn)
+	if btn.disabled then return end
+	local T = Theme()
+	if btn.hud then
+		btn.bg:SetColorTexture(0, 0, 0, 0.6)
+	else
+		local fill = btn.primary and (T.accentSoft or T.accent) or T.panel
+		btn.bg:SetColorTexture(fill.r, fill.g, fill.b, 1)
+	end
+	btn.border:SetColor(T.accent.r, T.accent.g, T.accent.b, 1)
+	if btn.tip then
+		GameTooltip:SetOwner(btn, "ANCHOR_TOP")
+		GameTooltip:SetText(btn.tip, 1, 1, 1, 1, true)
+		GameTooltip:Show()
+	end
+end
+
+-- template: optional (e.g. "SecureActionButtonTemplate"); secure buttons keep
+-- their own click handling and only get the look plus hover/leave.
+function UI.Button(parent, text, w, h, onClick, primary, tip, template)
+	local btn = CreateFrame("Button", nil, parent, template)
+	btn:SetSize(w, h)
+	btn.bg = btn:CreateTexture(nil, "BACKGROUND")
+	btn.bg:SetAllPoints()
+	btn.border = Border(btn)
+	btn.label = Text(btn, 12, nil, true)
+	btn.label:SetPoint("CENTER")
+	btn.label:SetText(text)
+	btn.primary, btn.tip = primary, tip
+	btn:HookScript("OnEnter", ButtonHover)
+	btn:HookScript("OnLeave", function(self) ButtonRest(self); GameTooltip:Hide() end)
+	if not template then
+		btn:SetScript("OnClick", function(self, button)
+			if self.disabled then return end
+			Click()
+			if onClick then onClick(self, button) end
+		end)
+	end
+	btn.SetText = function(self, t) self.label:SetText(t) end
+	btn.SetDisabled = function(self, disabled)
+		self.disabled = disabled and true or false
+		self:SetAlpha(self.disabled and DISABLED_ALPHA or 1)
+		if self.disabled then ButtonRest(self) end
+	end
+	Paint(function() ButtonRest(btn); btn.border.Fit() end)
+	return btn
+end
+local Button = UI.Button
+
+-- Buttons side by side across width w; specs = { { text, onClick, primary, tip }, ... }.
+function UI.ButtonRow(parent, x, y, w, h, specs)
+	local n, out = #specs, {}
+	local bw = floor((w - 8 * (n - 1)) / n)
+	for i, s in ipairs(specs) do
+		out[i] = Button(parent, s[1], i == n and w - (bw + 8) * (n - 1) or bw, h, s[2], s[3], s[4])
+		if i == 1 then out[i]:SetPoint("TOPLEFT", x, y) else out[i]:SetPoint("LEFT", out[i - 1], "RIGHT", 8, 0) end
+	end
+	return unpack(out)
+end
+
+-- An edit box that commits on Enter or focus loss; get() feeds :Refresh().
+function UI.Field(parent, w, h, onCommit, get)
+	local box = CreateFrame("EditBox", nil, parent)
+	box:SetSize(w, h)
+	box:SetAutoFocus(false)
+	box:SetTextInsets(8, 8, 0, 0)
+	box.bg = box:CreateTexture(nil, "BACKGROUND")
+	box.bg:SetAllPoints()
+	box.border = Border(box)
+	local function Rest(self)
+		local c = self:HasFocus() and Theme().accent or Theme().line
+		self.border:SetColor(c.r, c.g, c.b, 1)
+	end
+	box:SetScript("OnEscapePressed", box.ClearFocus)
+	box:SetScript("OnEnterPressed", box.ClearFocus)
+	box:SetScript("OnEditFocusGained", Rest)
+	box:SetScript("OnEditFocusLost", function(self)
+		if not self.committing then
+			self.committing = true
+			onCommit(self, self:GetText())
+			self.committing = nil
+		end
+		Rest(self)
+	end)
+	box.SetDisabled = function(self, disabled)
+		self:SetEnabled(not disabled)
+		self:SetAlpha(disabled and DISABLED_ALPHA or 1)
+		if disabled then self:ClearFocus() end
+	end
+	box.Refresh = function(self) if get and not self:HasFocus() then self:SetText(tostring(get() or "")) end end
+	Paint(function(T)
+		box:SetFont(FontPath(false), 12, "")
+		SetRGB(box, T.fg)
+		box.bg:SetColorTexture(T.bg.r, T.bg.g, T.bg.b, 0.9)
+		Rest(box)
+		box.border.Fit()
+	end)
+	return box
+end
+
+-- options: array of { value, text }, or a function returning one.
+function UI.Dropdown(parent, w, h, options, getValue, setValue)
+	local function List() return type(options) == "function" and options() or options end
+	local dd = Button(parent, "", w, h)
+	dd.label:ClearAllPoints()
+	dd.label:SetPoint("LEFT", 10, 0)
+	dd.label:SetPoint("RIGHT", -24, 0)
+	dd.label:SetJustifyH("LEFT")
+	dd.label:SetWordWrap(false)
+	local arrow, naowh = Icon(dd, "chevron", 12)
+	arrow:SetPoint("RIGHT", -8, 0)
+	if naowh then arrow:SetRotation(-math.pi / 2) end
+	function dd:Refresh()
+		local v, text = getValue(), nil
+		for _, o in ipairs(List()) do if o[1] == v then text = o[2] end end
+		self.label:SetText(text or tostring(v or ""))
+	end
+	dd:SetScript("OnClick", function(self)
+		if self.disabled then return end
+		Click()
+		MenuUtil.CreateContextMenu(self, function(_, root)
+			for _, o in ipairs(List()) do
+				root:CreateRadio(o[2], function() return getValue() == o[1] end, function() setValue(o[1]); dd:Refresh() end)
+			end
+		end)
+	end)
+	dd:Refresh()
+	return dd
+end
+
+-- A themed checkbox with a label.
+function UI.Toggle(parent, text, get, set, width)
+	local btn = CreateFrame("Button", nil, parent)
+	btn:SetSize(width or 260, 22)
+	local box = CreateFrame("Frame", nil, btn)
+	box:SetSize(16, 16)
+	box:SetPoint("LEFT")
+	local bg, border = box:CreateTexture(nil, "BACKGROUND"), Border(box)
+	bg:SetAllPoints()
+	local check = box:CreateTexture(nil, "ARTWORK")
+	check:SetPoint("TOPLEFT", 4, -4)
+	check:SetPoint("BOTTOMRIGHT", -4, 4)
+	local label = Text(btn, 12, "fg", false, "LEFT")
+	label:SetPoint("LEFT", box, "RIGHT", 8, 0)
+	label:SetPoint("RIGHT")
+	label:SetText(text)
+	function btn:Refresh()
+		local T, on = Theme(), get() and true or false
+		bg:SetColorTexture(T.bg.r, T.bg.g, T.bg.b, 0.9)
+		local edge = on and T.accent or T.line
+		border:SetColor(edge.r, edge.g, edge.b, 1)
+		border.Fit()
+		check:SetColorTexture(T.accent.r, T.accent.g, T.accent.b, 1)
+		check:SetShown(on)
+	end
+	btn:SetScript("OnClick", function(self) Click(); set(not get()); self:Refresh() end)
+	Paint(function() btn:Refresh() end)
+	return btn
+end
+
+-- A titled card. below: a frame to sit under, a y offset from the top, or nil
+-- (caller anchors it). Every card gets a right-aligned muted note.
+function UI.Card(parent, title, below, height)
+	local card = CreateFrame("Frame", nil, parent)
+	if type(below) == "table" then
+		card:SetPoint("TOPLEFT", below, "BOTTOMLEFT", 0, -CARD_GAP)
+		card:SetPoint("RIGHT", parent, "RIGHT", -PAD, 0)
+	elseif below then
+		card:SetPoint("TOPLEFT", PAD, below)
+		card:SetPoint("RIGHT", parent, "RIGHT", -PAD, 0)
+	end
+	if height then card:SetHeight(height) end
+	local fill, border = card:CreateTexture(nil, "BACKGROUND"), Border(card)
+	fill:SetAllPoints()
+	local head = Text(card, 12, "accent", true, "LEFT")
+	head:SetPoint("TOPLEFT", CARD_PAD, -10)
+	head:SetText(title)
+	card.note = Text(card, 11, "muted", false, "RIGHT")
+	card.note:SetPoint("TOPRIGHT", -CARD_PAD, -11)
+	Paint(function(T)
+		fill:SetColorTexture(T.fg.r, T.fg.g, T.fg.b, CARD_FILL)
+		border:SetColor(0, 0, 0, CARD_EDGE)
+		border.Fit()
+	end)
+	return card
+end
+
+function UI.FieldLabel(parent, text, x, y, size, color)
+	local fs = Text(parent, size or 11, color or "muted", false, "LEFT")
+	fs:SetPoint("TOPLEFT", x, y)
+	fs:SetText(text)
+	return fs
+end
+
+-- HUD boxes sit next to the chat window, so they use EllesmereUI chat's
+-- background: its default color at the opacity set in the chat settings.
+UI.HUD_BG = { r = 0.03, g = 0.045, b = 0.05, a = 0.55 }
+
+-- A plain box for HUD frames such as the stats panel.
+function UI.Box(parent)
+	local f = CreateFrame("Frame", nil, parent or UIParent)
+	local bg, border = f:CreateTexture(nil, "BACKGROUND", nil, -8), Border(f, "OVERLAY")
+	bg:SetAllPoints()
+	Paint(function()
+		local c = UI.HUD_BG
+		bg:SetColorTexture(c.r, c.g, c.b, c.a)
+		border:SetColor(0, 0, 0, 1)
+		border.Fit()
+	end)
+	return f
+end
+
+-- Makes a frame draggable and remembers its spot: Shift + drag always moves it,
+-- a plain drag while unlocked() is true. Frames holding secure buttons
+-- (f.secureKids) can't move in combat. getPos/setPos read and write
+-- { point, relPoint, x, y }; place() is the default.
+function UI.Movable(f, getPos, setPos, place, unlocked)
+	f:SetMovable(true)
+	f:SetClampedToScreen(true)
+	f:RegisterForDrag("LeftButton")
+	f:SetScript("OnDragStart", function(self)
+		if not (unlocked() or IsShiftKeyDown()) or (self.secureKids and InCombatLockdown()) then return end
+		self.moving = true
+		self:StartMoving()
+	end)
+	f:SetScript("OnDragStop", function(self)
+		if not self.moving then return end
+		self.moving = nil
+		self:StopMovingOrSizing()
+		self.dragEnd = GetTime()
+		local point, _, relPoint, x, y = self:GetPoint()
+		setPos({ point, relPoint, x, y })
+	end)
+	function f:Place()
+		self:ClearAllPoints()
+		local pos = getPos()
+		if type(pos) == "table" and pos[1] then self:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4]) else place(self) end
+	end
+	f:Place()
+end
+
+-- Lets a drag that starts on a child (a row, an icon) move the frame f.
+function UI.DragVia(child, f)
+	child:RegisterForDrag("LeftButton")
+	child:SetScript("OnDragStart", function() f:GetScript("OnDragStart")(f) end)
+	child:SetScript("OnDragStop", function() f:GetScript("OnDragStop")(f) end)
+end
+
+-- True right after f was dragged: the mouse-up that ends a drag is not a click.
+function UI.JustDragged(f) return f.dragEnd ~= nil and GetTime() - f.dragEnd < 0.3 end
+
+-- A window: backdrop, header with icon, two-word title, subtitle, settings
+-- and close buttons, and two footer texts.
+-- o = { title = { "Pytte", "Lock" }, getPos, setPos, place, unlocked, onCog, escClose }
+function UI.Window(name, w, h, o)
+	local f = CreateFrame("Frame", name, UIParent)
+	f:Hide()
+	f:SetSize(w, h)
+	f:SetFrameStrata("HIGH")
+	f:SetToplevel(true)
+	f:EnableMouse(true)
+	UI.Movable(f, o.getPos, o.setPos, o.place, o.unlocked)
+	if o.escClose then tinsert(UISpecialFrames, name) end
+
+	local bg, tint, rule = f:CreateTexture(nil, "BACKGROUND", nil, -8), f:CreateTexture(nil, "BACKGROUND", nil, -7), f:CreateTexture(nil, "ARTWORK")
+	bg:SetAllPoints()
+	tint:SetPoint("TOPLEFT")
+	tint:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", 0, -HEADER)
+	rule:SetPoint("TOPLEFT", 0, -HEADER)
+	rule:SetPoint("TOPRIGHT", 0, -HEADER)
+	local outer = Border(f, "OVERLAY")
+	local title = Text(f, 20, "fg", true, "LEFT")
+	Paint(function(T)
+		bg:SetColorTexture(T.bg.r, T.bg.g, T.bg.b, BACKDROP_ALPHA)
+		tint:SetColorTexture(T.panel.r, T.panel.g, T.panel.b, 0.6)
+		outer:SetColor(0, 0, 0, 1)
+		outer.Fit()
+		rule:SetColorTexture(0, 0, 0, 1)
+		rule:SetHeight(Px(f))
+		title:SetText(o.title[1] .. " " .. Hex(T.accent) .. o.title[2] .. "|r")
+	end)
+
+	local logo = f:CreateTexture(nil, "ARTWORK")
+	logo:SetSize(32, 32)
+	logo:SetPoint("LEFT", f, "TOPLEFT", PAD, -HEADER / 2)
+	logo:SetTexture(o.icon or UI.ICON)
+	logo:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+	title:SetPoint("TOPLEFT", logo, "TOPRIGHT", 10, 1)
+	local close = Button(f, "x", 24, 24, function()
+		if InCombatLockdown() and o.combatLocked then return print("|cff9482c9Pytte Lock|r: can't close this window in combat.") end
+		f:Hide()
+	end)
+	close:SetPoint("RIGHT", f, "TOPRIGHT", -8, -HEADER / 2)
+	local anchor = close
+	if o.onCog then
+		local cog = Button(f, "", 24, 24, o.onCog, false, "Settings")
+		cog:SetPoint("RIGHT", close, "LEFT", -6, 0)
+		Icon(cog, "cog", 14):SetPoint("CENTER")
+		anchor = cog
+	end
+	f.subtitle = Text(f, 11, "muted", false, "LEFT")
+	f.subtitle:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -2)
+	f.subtitle:SetPoint("RIGHT", anchor, "LEFT", -10, 0)
+	f.subtitle:SetWordWrap(false)
+	f.footLeft = Text(f, 10, "muted", false, "LEFT")
+	f.footLeft:SetPoint("BOTTOMLEFT", PAD + 2, 6)
+	f.footRight = Text(f, 10, "muted", false, "RIGHT")
+	f.footRight:SetPoint("BOTTOMRIGHT", -PAD - 2, 6)
+	return f
+end
+
+-- A button that needs a second click within a few seconds to fire.
+function UI.Arm(btn, armedText, restText, onConfirm)
+	if btn.armed then
+		btn.armed = nil
+		btn:SetText(restText)
+		return onConfirm()
+	end
+	btn.armed = true
+	btn:SetText(armedText)
+	C_Timer.After(3, function()
+		if btn.armed then btn.armed = nil; btn:SetText(restText) end
+	end)
+end
