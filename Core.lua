@@ -108,12 +108,21 @@ ns.defaults = {
 	},
 }
 
--- Setting values are addressed by dotted paths: "summon.keywords".
+-- Setting values are addressed by dotted paths: "summon.keywords". Get runs in
+-- OnUpdate and event handlers, so each path is split once and its keys kept
+-- (gmatch would make garbage on every read).
+local pathKeys = {}
 function ns.Get(path)
+	local keys = pathKeys[path]
+	if not keys then
+		keys = {}
+		for k in path:gmatch("[^.]+") do keys[#keys + 1] = k end
+		pathKeys[path] = keys
+	end
 	local t = ns.db.profile
-	for k in path:gmatch("[^.]+") do
+	for i = 1, #keys do
 		if type(t) ~= "table" then return nil end
-		t = t[k]
+		t = t[keys[i]]
 	end
 	return t
 end
@@ -183,7 +192,33 @@ function ns.On(event, fn)
 end
 
 function PL:Dispatch(event, ...)
-	for _, fn in ipairs(handlers[event]) do fn(...) end
+	local list = handlers[event]
+	for i = 1, #list do list[i](...) end
+end
+
+-- Unit events only the player's own matter for (auras, casts, channels, pet)
+-- go through a frame registered with RegisterUnitEvent: the game then calls in
+-- for "player" alone, not for every raid member, target and nameplate, which
+-- in a raid is hundreds of calls a second. Handlers still get (unit, ...).
+local playerHandlers, playerFrame = {}, nil
+local function PlayerDispatch(_, event, ...)
+	local list = playerHandlers[event]
+	for i = 1, #list do list[i](...) end
+end
+local function RegisterPlayerEvent(event)
+	if not playerFrame then
+		playerFrame = CreateFrame("Frame")
+		playerFrame:SetScript("OnEvent", PlayerDispatch)
+	end
+	if playerFrame.RegisterUnitEvent then playerFrame:RegisterUnitEvent(event, "player")
+	else playerFrame:RegisterEvent(event) end
+end
+function ns.OnPlayer(event, fn)
+	if not playerHandlers[event] then
+		playerHandlers[event] = {}
+		if PL.registered then RegisterPlayerEvent(event) end
+	end
+	tinsert(playerHandlers[event], fn)
 end
 
 -- Readable(...) is false when any value is nil or secret.
@@ -257,23 +292,44 @@ function ns.UnitFullName(unit)
 end
 
 local roster = {}   -- name key -> unit token
+local rosterStale = false
+local function AddToRoster(unit)
+	if not UnitExists(unit) then return end
+	local name = ns.UnitFullName(unit)
+	if name then roster[ns.NameKey(name)] = unit end
+end
 local function BuildRoster()
+	rosterStale = false
 	wipe(roster)
 	local prefix, n = IsInRaid() and "raid" or "party", IsInRaid() and 40 or 4
-	local function add(unit)
-		if not UnitExists(unit) then return end
-		local name = ns.UnitFullName(unit)
-		if name then roster[ns.NameKey(name)] = unit end
-	end
-	add("player")
-	for i = 1, n do add(prefix .. i) end
+	AddToRoster("player")
+	for i = 1, n do AddToRoster(prefix .. i) end
 end
-ns.On("GROUP_ROSTER_UPDATE", BuildRoster)
 ns.On("PLAYER_ENTERING_WORLD", BuildRoster)
+
+-- GROUP_ROSTER_UPDATE comes in bursts (a raid forming, people moving groups):
+-- the roster is marked stale, rebuilt by its first reader or on the next
+-- frame, and the modules that follow the group (ns.OnRoster) refresh once
+-- then instead of once per event.
+local rosterListeners, rosterQueued = {}, false
+function ns.OnRoster(fn) rosterListeners[#rosterListeners + 1] = fn end
+local function RosterSettled()
+	rosterQueued = false
+	if rosterStale then BuildRoster() end
+	for i = 1, #rosterListeners do rosterListeners[i]() end
+end
+ns.On("GROUP_ROSTER_UPDATE", function()
+	rosterStale = true
+	if not rosterQueued then
+		rosterQueued = true
+		C_Timer.After(0, RosterSettled)
+	end
+end)
 
 -- Unit token for a player name in the group (exact, then ignoring a realm).
 function ns.UnitFor(name)
 	if not ns.Readable(name) then return nil end
+	if rosterStale then BuildRoster() end
 	local key = ns.NameKey(name)
 	if roster[key] then return roster[key] end
 	for k, unit in pairs(roster) do
@@ -310,12 +366,19 @@ function ns.SpellIcon(id)
 	return 134400   -- question mark
 end
 
+local GetItemCount = C_Item and C_Item.GetItemCount or GetItemCount
+local function CountOf(id)
+	local c = GetItemCount(id)
+	if ns.Readable(c) then return c end
+	return 0
+end
+
+-- How many you carry of an item id, or of a list of ids together. Callers on
+-- a timer pass a single id, so no table is made for it.
 function ns.ItemCount(ids)
+	if type(ids) ~= "table" then return CountOf(ids) end
 	local n = 0
-	for _, id in ipairs(ids) do
-		local c = (C_Item and C_Item.GetItemCount or GetItemCount)(id)
-		if ns.Readable(c) then n = n + c end
-	end
+	for _, id in ipairs(ids) do n = n + CountOf(id) end
 	return n
 end
 
@@ -326,7 +389,7 @@ ns.SOULSTONES = { 5232, 16892, 16893, 16895, 16896 }
 -- Seconds left on the first soulstone item's cooldown (0 = ready), or nil if none.
 function ns.SoulstoneItemCooldown()
 	for _, id in ipairs(ns.SOULSTONES) do
-		if ns.ItemCount({ id }) > 0 then
+		if ns.ItemCount(id) > 0 then
 			local start, duration = C_Container.GetItemCooldown(id)
 			if not ns.Readable(start, duration) then return nil end
 			return start > 0 and max(0, start + duration - GetTime()) or 0
@@ -446,6 +509,7 @@ end
 function PL:OnEnable()
 	self.registered = true
 	for event in pairs(handlers) do self:RegisterEvent(event, "Dispatch") end
+	for event in pairs(playerHandlers) do RegisterPlayerEvent(event) end
 	for _, m in ipairs(ns.modules) do if m.Enable then m:Enable() end end
 	ns.Apply()
 	if ns.db.profile.loginMessage then

@@ -132,15 +132,18 @@ local function BuffPercent(aura, fixed)
 	return rank > 0 and rank * 2 or 10
 end
 
--- The buffs raising this school's damage: total multiplier and { label, % } list.
-local function SchoolBuffs(school)
-	local mult, list = 1, {}
-	for _, b in ipairs(SCHOOL_BUFFS[school] or {}) do
+-- The buffs raising this school's damage: total multiplier, and with a list
+-- given (the tooltip) their { label, % } added to it. The panel, redrawn twice
+-- a second, asks for the multiplier alone.
+local NONE = {}
+local function SchoolBuffs(school, list)
+	local mult = 1
+	for _, b in ipairs(SCHOOL_BUFFS[school] or NONE) do
 		local aura = PlayerAura(b[1])
 		if aura then
 			local pct = BuffPercent(aura, b[3])
 			mult = mult * (1 + pct / 100)
-			list[#list + 1] = { b[2], pct }
+			if list then list[#list + 1] = { b[2], pct } end
 		end
 	end
 	return mult, list
@@ -150,7 +153,7 @@ local function SchoolTooltip(tt, school, label)
 	tt:AddLine(label .. " spell damage", 1, 1, 1)
 	local v = GetSpellBonusDamage(school)
 	if issecret(v) then return tt:AddLine("Hidden right now.", 0.61, 0.65, 0.78) end
-	local mult, list = SchoolBuffs(school)
+	local mult, list = SchoolBuffs(school, {})
 	tt:AddDoubleLine("Spell power", format("%d", v), 0.61, 0.65, 0.78, 1, 1, 1)
 	for _, b in ipairs(list) do tt:AddDoubleLine(b[1], format("+%d%%", b[2]), 0.61, 0.65, 0.78, 0.3, 0.82, 0.48) end
 	if #list == 0 then tt:AddLine("No damage buffs (Demonic Sacrifice, Master Demonologist, Soul Link).", 0.61, 0.65, 0.78, true) end
@@ -195,7 +198,7 @@ end
 
 -- Lights up the curse icons on the row (nil = all greyed).
 local function ShowCurses(row, have)
-	for _, tex in ipairs(row.curses or {}) do
+	for _, tex in ipairs(row.curses or NONE) do
 		local on = have and have[tex.tag] or false
 		tex:SetDesaturated(not on)
 		tex:SetAlpha(on and 1 or 0.35)
@@ -204,13 +207,15 @@ local function ShowCurses(row, have)
 end
 
 local function HideCurses(row)
-	for _, tex in ipairs(row.curses or {}) do tex:Hide() end
+	for _, tex in ipairs(row.curses or NONE) do tex:Hide() end
 end
 
+local have = {}   -- curse tag -> on the target; refilled on every redraw
 local function TargetDebuffs(row)
 	row.value:SetText("")
 	if not UnitExists("target") then return ShowCurses(row, nil) end
-	local names, have = DebuffNames(), {}
+	local names = DebuffNames()
+	wipe(have)
 	for i = 1, 255 do
 		local ok, aura = pcall(C_UnitAuras.GetDebuffDataByIndex, "target", i)
 		if not ok or issecret(aura) or (aura and issecret(aura.name)) then
@@ -221,6 +226,18 @@ local function TargetDebuffs(row)
 		if names[aura.name] then have[names[aura.name]] = true end
 	end
 	ShowCurses(row, have)
+end
+
+local function Resist(school)
+	local _, total = UnitResistance("player", school)
+	return total
+end
+
+local function CarryAny(ids)
+	for i = 1, #ids do
+		if ns.ItemCount(ids[i]) > 0 then return true end
+	end
+	return false
 end
 
 local SUPPRESSION_ID = 18174   -- Suppression: +1% hit per rank with all spells and attacks on Forever
@@ -252,17 +269,16 @@ local STATS = {
 		r.value:SetText(format("%.0f %s/ %.0f casting|r", base * 5, MUTED, casting * 5))
 	end },
 	{ key = "resists", label = "Resists", icon = "Spell_Shadow_AntiShadow", fn = function(r)
-		local v = {}
-		for i = 2, 6 do v[#v + 1] = select(2, UnitResistance("player", i)) end
-		r.value:SetFormattedText("|cffff5c5c%d|r |cff5cff5c%d|r |cff5cc8ff%d|r |cffaa66ff%d|r |cffd98cff%d|r", unpack(v))
+		r.value:SetFormattedText("|cffff5c5c%d|r |cff5cff5c%d|r |cff5cc8ff%d|r |cffaa66ff%d|r |cffd98cff%d|r",
+			Resist(2), Resist(3), Resist(4), Resist(5), Resist(6))
 	end },
 	{ key = "debuffs", label = "Target", icon = "Spell_Shadow_ChillTouch", fn = TargetDebuffs },
 	{ key = "shards", label = "Shards", icon = "INV_Misc_Gem_Amethyst_02", fn = function(r)
-		local n = ns.ItemCount({ ns.SOUL_SHARD })
+		local n = ns.ItemCount(ns.SOUL_SHARD)
 		r.value:SetText(n == 0 and "|cfff87171" .. n .. "|r" or n <= 2 and "|cfffacc14" .. n .. "|r" or tostring(n))
 	end },
 	{ key = "healthstone", label = "Healthstone", icon = "INV_Stone_04", fn = function(r)
-		r.value:SetText(ns.ItemCount(ns.HEALTHSTONES) > 0 and "|cff4dd17ayes|r" or "|cfff87171none|r")
+		r.value:SetText(CarryAny(ns.HEALTHSTONES) and "|cff4dd17ayes|r" or "|cfff87171none|r")
 	end },
 	{ key = "soulstone", label = "Soulstone", icon = "Spell_Shadow_SoulGem", fn = function(r)
 		r.value:SetText(ns.SoulstoneStatusText and ns.SoulstoneStatusText() or "")

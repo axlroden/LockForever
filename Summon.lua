@@ -22,13 +22,19 @@ local function Find(key)
 	for i, e in ipairs(queue) do if e.key == key then return e, i end end
 end
 
+-- Every chat line is checked against the keywords, so the list is split once
+-- per keyword setting, not per line. Callers only read it.
+local keywordSource, keywords
 local function Keywords()
-	local list = {}
-	for word in ns.Get("summon.keywords"):gmatch("[^,]+") do
-		word = ns.Trim(word):lower()
-		if word ~= "" then list[#list + 1] = word end
+	local text = ns.Get("summon.keywords")
+	if text ~= keywordSource then
+		keywordSource, keywords = text, {}
+		for word in text:gmatch("[^,]+") do
+			word = ns.Trim(word):lower()
+			if word ~= "" then keywords[#keywords + 1] = word end
+		end
 	end
-	return list
+	return keywords
 end
 
 -- "join", "leave" or nil for a chat line.
@@ -144,7 +150,7 @@ local CHAT_EVENTS = {
 for event, channel in pairs(CHAT_EVENTS) do ns.On(event, OnChat(channel)) end
 
 -- Ritual of Summoning started: mark the target, announce and whisper.
-ns.On("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spellID)
+ns.OnPlayer("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spellID)
 	if unit ~= "player" or not ns.Readable(spellID) then return end
 	if spellID ~= RITUAL_ID and ns.SpellName(spellID) ~= RitualName() then return end
 	local e = lastClicked
@@ -163,7 +169,7 @@ ns.On("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spellID)
 end)
 
 ns.On("PLAYER_REGEN_ENABLED", function() if dirty then Refresh() end end)
-ns.On("GROUP_ROSTER_UPDATE", function() if frame and frame:IsShown() then Changed() end end)
+ns.OnRoster(function() if frame and frame:IsShown() then Changed() end end)
 
 -- Drops summoned entries after the configured time.
 local function Tick()
