@@ -181,6 +181,8 @@ local function Tex(layer, sub)
 		pool[used] = t
 	end
 	t:SetDrawLayer(layer, sub)
+	-- Fade dims passed ticks; a texture from the pool starts unfaded.
+	t:SetAlpha(1)
 	t:ClearAllPoints()
 	t:Show()
 	return t
@@ -194,6 +196,7 @@ local function Label()
 		fs = UI.Text(bar, 9, nil, true, "CENTER")
 		labels[labelsUsed] = fs
 	end
+	fs:SetAlpha(1)
 	fs:ClearAllPoints()
 	fs:Show()
 	return fs
@@ -203,13 +206,25 @@ local function X(t)
 	return (t - chan.cs) / chan.full * bar:GetWidth()
 end
 
+-- Ticks are in time order: fades the ones passed since the last call.
+local function Fade(now)
+	local ticks = chan.ticks
+	for i = chan.faded + 1, #ticks do
+		local tk = ticks[i]
+		if tk.t > now then break end
+		if tk.tex then tk.tex:SetAlpha(0.35) end
+		if tk.label then tk.label:SetAlpha(0.35) end
+		chan.faded = i
+	end
+end
+
 -- Lays out the ticks for the current channel (on start and pushback).
 local function Layout()
 	for i = 1, used do pool[i]:Hide() end
 	for i = 1, labelsUsed do labels[i]:Hide() end
 	used, labelsUsed = 0, 0
 	if not chan then endShade:Hide(); return end
-	chan.faded = 0   -- the ticks get their lines now; OnUpdate fades the passed ones again
+	chan.faded = 0   -- the ticks get unfaded lines now; Fade below fades the passed ones again
 	local h = bar:GetHeight()
 	-- Wrack's own ticks, every second.
 	for s = 1, floor(chan.full - 0.01) do
@@ -233,6 +248,8 @@ local function Layout()
 			tk.label = fs
 		end
 	end
+	-- Now, not on the next OnUpdate, so a re-layout never shows a passed tick unfaded.
+	Fade(GetTime())
 	-- Past a pushed-back end: dark.
 	endShade:SetShown(chan.ce < chan.cs + chan.full - 0.01)
 	endShade:ClearAllPoints()
@@ -267,15 +284,8 @@ local function OnUpdate()
 	end
 	local w = bar:GetWidth()
 	spark:SetPoint("CENTER", bar, "LEFT", min(w, max(0, (now - chan.cs) / chan.full * w)), 0)
-	-- Ticks are in time order: fade the ones passed since the last frame.
+	Fade(now)
 	local ticks = chan.ticks
-	for i = chan.faded + 1, #ticks do
-		local tk = ticks[i]
-		if tk.t > now then break end
-		if tk.tex then tk.tex:SetAlpha(0.35) end
-		if tk.label then tk.label:SetAlpha(0.35) end
-		chan.faded = i
-	end
 	local safe, nextIn, left = SafeAt(ticks, now, gap, counts, chan.cs)
 	safeTint:SetShown(safe)
 	local text
