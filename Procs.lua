@@ -256,9 +256,12 @@ local function Names(def)
 	return set
 end
 
--- Player buffs by name (readable auras only); nil when auras are hidden.
+-- Player buffs by name (readable auras only); nil when auras are hidden. The
+-- table is reused on every call (a fallback bar redraws four times a second).
+local buffsByName = {}
 local function BuffsByName()
-	local out = {}
+	local out = buffsByName
+	wipe(out)
 	for i = 1, 40 do
 		local ok, aura = pcall(C_UnitAuras.GetBuffDataByIndex, "player", i)
 		if not ok or issecret(aura) then return nil end
@@ -314,8 +317,13 @@ local function Icon(i)
 	return b
 end
 
+-- Icons are placed again only when their number, size or scale changed, not
+-- on every redraw.
+local laidN, laidSize, laidScale
 local function Layout(n)
-	local size = ns.Get("procs.size")
+	local size, scale = ns.Get("procs.size"), holder:GetEffectiveScale()
+	if n == laidN and size == laidSize and scale == laidScale then return end
+	laidN, laidSize, laidScale = n, size, scale
 	local total = n * (size + GAP) - GAP
 	for i = 1, n do
 		local b = icons[i]
@@ -331,7 +339,8 @@ local function Timer(b, def, aura, now)
 	local dur, exp = aura.duration, aura.expirationTime
 	if not issecret(dur) and not issecret(exp) and dur and exp and dur > 0 then
 		b.cd:SetCooldown(exp - dur, dur)
-		known[def.key] = { exp - dur, dur }
+		local k = known[def.key]
+		if k then k[1], k[2] = exp - dur, dur else known[def.key] = { exp - dur, dur } end
 		return exp - now
 	end
 	local k = known[def.key]
@@ -432,7 +441,7 @@ local function Queue()
 end
 
 -- Our own icons need aura and gear events; the container listens by itself.
-ns.On("UNIT_AURA", function(unit) if unit == "player" and (engine == false or preview or ns.Get("unlocked")) then Queue() end end)
+ns.OnPlayer("UNIT_AURA", function(unit) if unit == "player" and (engine == false or preview or ns.Get("unlocked")) then Queue() end end)
 ns.On("PLAYER_EQUIPMENT_CHANGED", Queue)
 ns.On("PLAYER_ENTERING_WORLD", function()
 	wipe(nameCache)

@@ -31,6 +31,7 @@ local M = ns.Module("Wrack")
 local WRACK = 1316697
 local GCD = 1.5
 local floor, max, min, format = math.floor, math.max, math.min, string.format
+local GetTime = GetTime
 
 -- DoTs Wrack speeds up. period = seconds between usual ticks; dur = length
 -- by rank (ForeverDB 1.60.1), first entry the fallback for unknown ranks.
@@ -208,6 +209,7 @@ local function Layout()
 	for i = 1, labelsUsed do labels[i]:Hide() end
 	used, labelsUsed = 0, 0
 	if not chan then endShade:Hide(); return end
+	chan.faded = 0   -- the ticks get their lines now; OnUpdate fades the passed ones again
 	local h = bar:GetHeight()
 	-- Wrack's own ticks, every second.
 	for s = 1, floor(chan.full - 0.01) do
@@ -244,6 +246,19 @@ local function Compute()
 	Layout()
 end
 
+-- Settings the bar uses every frame: read when a channel starts and on every
+-- settings change (Apply), not per frame.
+local gap, counts, showCount = GCD, {}, true
+local function ReadSettings()
+	gap = ns.Get("wrack.gap") or GCD
+	counts = ns.Get("wrack.gapDots") or {}
+	showCount = ns.Get("wrack.showCount")
+end
+
+-- The texts on the bar now; OnUpdate sets them only when they change.
+local shownLeft, shownRight
+local SAFE = "|cff59f0dcSAFE TO STOP|r"
+
 local function OnUpdate()
 	if not chan then return end
 	local now = GetTime()
@@ -251,26 +266,31 @@ local function OnUpdate()
 		if chan.test then M.Stop() return end
 	end
 	local w = bar:GetWidth()
-	spark:ClearAllPoints()
-	spark:SetPoint("CENTER", bar, "LEFT", min(w, max(0, X(now))), 0)
-	for _, tk in ipairs(chan.ticks) do
-		if tk.t <= now then
-			if tk.tex then tk.tex:SetAlpha(0.35) end
-			if tk.label then tk.label:SetAlpha(0.35) end
-		end
+	spark:SetPoint("CENTER", bar, "LEFT", min(w, max(0, (now - chan.cs) / chan.full * w)), 0)
+	-- Ticks are in time order: fade the ones passed since the last frame.
+	local ticks = chan.ticks
+	for i = chan.faded + 1, #ticks do
+		local tk = ticks[i]
+		if tk.t > now then break end
+		if tk.tex then tk.tex:SetAlpha(0.35) end
+		if tk.label then tk.label:SetAlpha(0.35) end
+		chan.faded = i
 	end
-	local safe, nextIn, left = SafeAt(chan.ticks, now, ns.Get("wrack.gap") or GCD, ns.Get("wrack.gapDots") or {}, chan.cs)
+	local safe, nextIn, left = SafeAt(ticks, now, gap, counts, chan.cs)
 	safeTint:SetShown(safe)
-	if #chan.ticks == 0 then
-		leftText:SetText("no DoTs on the target")
+	local text
+	if #ticks == 0 then
+		text = "no DoTs on the target"
 	elseif safe then
-		leftText:SetText("|cff59f0dcSAFE TO STOP|r")
+		text = SAFE
 	elseif nextIn then
-		leftText:SetText(format("HOLD %.1f", nextIn))
+		text = format("HOLD %.1f", nextIn)
 	else
-		leftText:SetText("HOLD")
+		text = "HOLD"
 	end
-	rightText:SetText(ns.Get("wrack.showCount") and #chan.ticks > 0 and format("%d left", left) or "")
+	if text ~= shownLeft then shownLeft = text; leftText:SetText(text) end
+	text = showCount and #ticks > 0 and format("%d left", left) or ""
+	if text ~= shownRight then shownRight = text; rightText:SetText(text) end
 end
 
 -- The cast bar in use: EllesmereUI's Resource Bars one, EllesmereUI's player
@@ -320,8 +340,9 @@ local function Idle()
 	if chan then return end
 	Show(ns.Get("wrack.enabled") and ns.Get("unlocked") and Known() and true or false)
 	if frame:IsShown() then
-		leftText:SetText("Wrack bar")
-		rightText:SetText("")
+		shownLeft, shownRight = "Wrack bar", ""
+		leftText:SetText(shownLeft)
+		rightText:SetText(shownRight)
 		Layout()
 	end
 end
@@ -329,6 +350,7 @@ end
 function M.Start(cs, ce, set, test)
 	if not frame or not ns.Get("wrack.enabled") then return end
 	chan = { cs = cs, ce = ce, full = ce - cs, set = set, test = test }
+	ReadSettings()
 	Place()
 	-- The cast bar shows on the same event: place again once it has.
 	C_Timer.After(0, function() if chan then Place(); Layout() end end)
@@ -367,12 +389,12 @@ local function ChannelTimes()
 	return startMs / 1000, endMs / 1000
 end
 
-ns.On("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spellID)
+ns.OnPlayer("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spellID)
 	if unit ~= "player" or not ns.Readable(spellID) then return end
 	Record(spellID)
 end)
 
-ns.On("UNIT_SPELLCAST_CHANNEL_START", function(unit, _, spellID)
+ns.OnPlayer("UNIT_SPELLCAST_CHANNEL_START", function(unit, _, spellID)
 	if unit ~= "player" or not ns.Readable(spellID) or spellID ~= WRACK then return end
 	local cs, ce = ChannelTimes()
 	if not cs then cs = GetTime(); ce = cs + 6 end
@@ -382,7 +404,7 @@ ns.On("UNIT_SPELLCAST_CHANNEL_START", function(unit, _, spellID)
 	M.Start(cs, ce, set)
 end)
 
-ns.On("UNIT_SPELLCAST_CHANNEL_UPDATE", function(unit)
+ns.OnPlayer("UNIT_SPELLCAST_CHANNEL_UPDATE", function(unit)
 	if unit ~= "player" or not chan or chan.test then return end
 	local _, ce = ChannelTimes()
 	if ce and math.abs(ce - chan.ce) > 0.01 then
@@ -391,7 +413,7 @@ ns.On("UNIT_SPELLCAST_CHANNEL_UPDATE", function(unit)
 	end
 end)
 
-ns.On("UNIT_SPELLCAST_CHANNEL_STOP", function(unit)
+ns.OnPlayer("UNIT_SPELLCAST_CHANNEL_STOP", function(unit)
 	if unit == "player" and chan and not chan.test then M.Stop() end
 end)
 
@@ -442,6 +464,7 @@ function M:Apply()
 	frame:SetScale(ns.Get("scale"))
 	frame:SetHeight(ns.Get("wrack.height") or 14)
 	spark:SetSize(2, (ns.Get("wrack.height") or 14) + 4)
+	ReadSettings()
 	Place()
 	if not ns.Get("wrack.enabled") and chan then chan = nil; frame:SetScript("OnUpdate", nil) end
 	if chan then Compute() else Idle() end

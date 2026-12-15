@@ -100,13 +100,13 @@ end
 
 local function Refresh()
 	if not frame then return end
-	local shards = ns.ItemCount({ ns.SOUL_SHARD })
+	local shards = ns.ItemCount(ns.SOUL_SHARD)
 	for _, b in ipairs(slots) do
 		if b:IsShown() and b.demon then
 			local d = b.demon
-			local have = d.free and 1 or ns.ItemCount({ d.needs or ns.SOUL_SHARD })
-			Grey(b, d.id, have)
-			b.count:SetText(d.needs and tostring(ns.ItemCount({ d.needs })) or "")
+			local reagents = d.needs and ns.ItemCount(d.needs)
+			Grey(b, d.id, d.free and 1 or reagents or shards)
+			b.count:SetText(reagents and tostring(reagents) or "")
 		elseif b:IsShown() and b.spell then
 			Grey(b, b.spell)                                  -- Demonic Sacrifice
 		elseif b:IsShown() then
@@ -256,10 +256,20 @@ end
 
 ns.On("SPELLS_CHANGED", function() if frame then M:Apply() end end)
 ns.On("PLAYER_REGEN_ENABLED", function() if pending then M:Apply() end end)
-ns.On("BAG_UPDATE_DELAYED", Refresh)
-ns.On("SPELL_UPDATE_USABLE", Refresh)   -- mana crossing a spell's cost, a demon appearing
-ns.On("UNIT_PET", function(unit) if unit == "player" then Refresh() end end)
-ns.On("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spellID)
+-- These come in bursts (SPELL_UPDATE_USABLE fires on most mana changes in
+-- combat): one refresh on the next frame covers a burst, and none while the
+-- button is off (Apply refreshes it before it shows).
+local queued = false
+local function RunQueued() queued = false; Refresh() end
+local function QueueRefresh()
+	if queued or not (frame and frame:IsShown()) then return end
+	queued = true
+	C_Timer.After(0, RunQueued)
+end
+ns.On("BAG_UPDATE_DELAYED", QueueRefresh)
+ns.On("SPELL_UPDATE_USABLE", QueueRefresh)   -- mana crossing a spell's cost, a demon appearing
+ns.OnPlayer("UNIT_PET", function(unit) if unit == "player" then QueueRefresh() end end)
+ns.OnPlayer("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spellID)
 	if unit ~= "player" or not ns.Readable(spellID) then return end
 	for _, d in ipairs(DEMONS) do
 		if d.id == spellID and not d.big then

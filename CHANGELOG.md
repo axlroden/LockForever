@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Lighter on frame rate, most of all in raids; nothing you see changes. The soulstone death watch
+  listens to the stoned player alone, and aura, cast and pet events come in for you alone, not
+  for every raid member and nameplate. The Wrack bar, stats panel, chat keyword check and shard
+  cleanup make far less garbage, and shard cleanup no longer rescans your bags on every key press
+  while there is nothing to delete. The pet button and the group lists refresh once per burst of
+  events, and the pet button not at all while it is off.
 - Removed the buff bar, its Buffs tab and `/plock buffs`, and the soulstone reminders (buff bar and
   ready check): the BuffReminders addon does this now. Soulstone announcements, the timer and the
   death notice stay.
