@@ -37,8 +37,8 @@ ns.defaults = {
 		-- Stats panel
 		stats = {
 			enabled = true, pos = nil,
-			show = { shadow = true, fire = true, crit = true, hit = true, mp5 = true, resists = true,
-				debuffs = true, shards = true, healthstone = true, soulstone = true, gold = true },
+			show = { shadow = true, fire = true, crit = true, hit = true, mp5 = true,
+				healthstone = true, soulstone = true, gold = true },
 			undead = true,        -- add Naxx undead spell damage (oil, Undead Cleansing gloves, Dawn, Champion)
 			clickMenu = true,     -- clicking the panel opens the summon menu
 		},
@@ -46,7 +46,7 @@ ns.defaults = {
 		summon = {
 			enabled = true, pos = nil,
 			keywords = "123, summon, summ, sum",
-			exact = true,         -- message must be just the keyword (otherwise: contains it)
+			exact = false,        -- message must be just the keyword (otherwise: the keyword as a whole word anywhere)
 			listen = { PARTY = true, RAID = true, SAY = true, YELL = false, WHISPER = true, GUILD = false },
 			groupOnly = true,
 			autoOpen = true,

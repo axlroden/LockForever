@@ -15,6 +15,10 @@ local queue = {}          -- { key, name, sender, since, status, summonedAt }
 local frame, rows, nextBtn, ticker
 local dirty = false       -- queue changed in combat; rebind rows afterwards
 local lastClicked         -- entry right-clicked most recently (summon target)
+local clickedAt = 0       -- GetTime() of that click: a click only names the cast that follows it
+local CLICK_FRESH = 3     -- seconds a click stays the answer to "who is this cast for"
+local casts = {}          -- castGUID -> entry: who a Ritual was for, decided when it started
+local lastCast            -- the entry of the Ritual started last (when castGUIDs are hidden)
 
 local function RitualName() return ns.SpellName(RITUAL_ID) or "Ritual of Summoning" end
 
@@ -31,13 +35,28 @@ local function Keywords()
 	return list
 end
 
+-- Whether kw stands in msg as whole words: "123 por favor" and "can i get 123"
+-- have "123", "1234" and "summoner" don't have "123" or "summon". Letters,
+-- digits and accented letters (UTF-8 bytes) count as word characters.
+local function HasWord(msg, kw)
+	local init = 1
+	while true do
+		local from, to = msg:find(kw, init, true)
+		if not from then return false end
+		local before, after = msg:sub(from - 1, from - 1), msg:sub(to + 1, to + 1)
+		if not before:find("[%w\128-\255]") and not after:find("[%w\128-\255]") then return true end
+		init = from + 1
+	end
+end
+M.HasWord = HasWord
+
 -- "join", "leave" or nil for a chat line.
 local function Classify(text)
 	local msg = ns.Trim(text):lower()
 	local exact = ns.Get("summon.exact")
 	for _, kw in ipairs(Keywords()) do
 		if msg == "-" .. kw then return "leave" end
-		if msg == kw or (not exact and msg:find(kw, 1, true)) then return "join" end
+		if msg == kw or (not exact and HasWord(msg, kw)) then return "join" end
 	end
 end
 M.Classify = Classify
@@ -143,18 +162,49 @@ local CHAT_EVENTS = {
 }
 for event, channel in pairs(CHAT_EVENTS) do ns.On(event, OnChat(channel)) end
 
--- Ritual of Summoning started: mark the target, announce and whisper.
-ns.On("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spellID)
-	if unit ~= "player" or not ns.Readable(spellID) then return end
-	if spellID ~= RITUAL_ID and ns.SpellName(spellID) ~= RitualName() then return end
-	local e = lastClicked
-	if not e then
-		local name = ns.UnitFullName("target")
-		e = name and Find(ns.NameKey(name)) or nil
-	end
-	local target = e and e.name or ns.UnitFullName("target")
+local function IsRitual(spellID)
+	return ns.Readable(spellID) and (spellID == RITUAL_ID or ns.SpellName(spellID) == RitualName())
+end
+
+-- Who a Ritual is for, decided the moment it starts: the cast's own target
+-- (what the game says it is casting on), else a row or menu click just before
+-- it, else your target right then. Your target when the cast ends doesn't
+-- count: by then you may be on the next one.
+local function WhoFor(sentTarget)
+	local name = ns.Readable(sentTarget) and sentTarget ~= "" and sentTarget or nil
+	if not name and lastClicked and GetTime() - clickedAt <= CLICK_FRESH then return lastClicked end
+	name = name or ns.UnitFullName("target")
+	if not name then return nil end
+	local full = ns.FullName(name) or name
+	return Find(ns.NameKey(full)) or { transient = true, name = full, sender = full }
+end
+
+ns.On("UNIT_SPELLCAST_SENT", function(unit, target, castGUID, spellID)
+	if unit ~= "player" or not IsRitual(spellID) then return end
+	local e = WhoFor(target)
+	lastClicked, lastCast = nil, e
+	if e and ns.Readable(castGUID) then casts[castGUID] = e end
+end)
+
+-- A Ritual that didn't go off: whoever it was for is waiting again.
+local function Stopped(unit, castGUID, spellID)
+	if unit ~= "player" or not IsRitual(spellID) then return end
+	local e = ns.Readable(castGUID) and casts[castGUID]
+	if ns.Readable(castGUID) then casts[castGUID] = nil end
+	if e and not e.transient and e.status == "summoning" then e.status = "waiting"; Refresh() end
+end
+ns.On("UNIT_SPELLCAST_FAILED", Stopped)
+ns.On("UNIT_SPELLCAST_INTERRUPTED", Stopped)
+
+-- Ritual of Summoning went off: mark who it was for, announce and whisper.
+ns.On("UNIT_SPELLCAST_SUCCEEDED", function(unit, castGUID, spellID)
+	if unit ~= "player" or not IsRitual(spellID) then return end
+	local e = ns.Readable(castGUID) and casts[castGUID] or lastCast
+	if ns.Readable(castGUID) then casts[castGUID] = nil end
+	if not e then e = WhoFor(nil) end   -- no start seen (e.g. after a /reload mid-cast)
+	lastClicked, lastCast = nil, nil
+	local target = e and e.name
 	if e and not e.transient then e.status, e.summonedAt = "summoned", GetTime() end
-	lastClicked = nil
 	if ns.Readable(target) then
 		ns.Announce(ns.Expand(ns.Get("summon.msg"), { t = target, z = GetRealZoneText() }))
 		ns.Whisper(target, ns.Expand(ns.Get("summon.whisper"), { t = target, z = GetRealZoneText() }))
@@ -187,7 +237,7 @@ function ns.SummonClicked(name, sender)
 	else
 		e = { transient = true, name = full, sender = sender or name }
 	end
-	lastClicked = e
+	lastClicked, clickedAt = e, GetTime()
 	Refresh()
 end
 ns.SummonQueueHas = function(name) return Find(ns.NameKey(ns.FullName(name) or name)) ~= nil end
@@ -237,7 +287,7 @@ function M:Init()
 		row:HookScript("PostClick", function(self, button, down)
 			if down or not self.entry then return end
 			if button == "MiddleButton" then M.Remove(self.entry.key)
-			elseif button == "RightButton" then lastClicked = self.entry; self.entry.status = "summoning"; Refresh() end
+			elseif button == "RightButton" then lastClicked, clickedAt = self.entry, GetTime(); self.entry.status = "summoning"; Refresh() end
 		end)
 		row:Hide()
 		rows[i] = row
@@ -248,7 +298,7 @@ function M:Init()
 	nextBtn:SetPoint("TOPLEFT", UI.PAD, y)
 	nextBtn:RegisterForClicks("AnyUp", "AnyDown")
 	nextBtn:HookScript("PostClick", function(self, _, down)
-		if not down and self.entry and not self.disabled then lastClicked = self.entry; self.entry.status = "summoning"; Refresh() end
+		if not down and self.entry and not self.disabled then lastClicked, clickedAt = self.entry, GetTime(); self.entry.status = "summoning"; Refresh() end
 	end)
 	local clearBtn
 	_, clearBtn = UI.ButtonRow(frame, UI.PAD, y - 34, INNER, 24, {

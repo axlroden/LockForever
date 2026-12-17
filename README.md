@@ -6,8 +6,7 @@ click-to-summon queue, soulstone announcements and a proc bar, all with profiles
 ## Features
 
 - **Stats panel** - shadow and fire spell damage (with Demonic Sacrifice and the Naxxramas
-  undead bonus), spell crit, hit, Mp5, resistances, Curse of the Elements / Recklessness on your target
-  (icons, greyed when missing), soul shards, healthstone and soulstone status, and gold made or lost this session (hover for
+  undead bonus), spell crit, hit, Mp5, healthstone and soulstone status, and gold made or lost this session (hover for
   earned / spent / total, shift-click to start over). Hit includes Suppression (all
   spells on Forever). Pick which lines to show. **Click the panel** for the summon menu.
 - **Summon menu** - your whole group as class-coloured buttons, people who typed `123` first.

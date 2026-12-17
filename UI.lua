@@ -24,7 +24,7 @@ local FALLBACK_MEDIA = { chevron = "Interface\\Buttons\\Arrow-Down-Up", cog = "I
 UI.HEADER, UI.PAD, UI.FOOTER = 52, 12, 20
 UI.CARD_PAD, UI.CARD_GAP, UI.CARD_TITLE = 10, 8, 30
 local HEADER, PAD, CARD_PAD, CARD_GAP = UI.HEADER, UI.PAD, UI.CARD_PAD, UI.CARD_GAP
-local DISABLED_ALPHA, BACKDROP_ALPHA, CARD_FILL, CARD_EDGE = 0.4, 0.97, 0.035, 0.7
+local DISABLED_ALPHA, CARD_FILL, CARD_EDGE = 0.4, 0.035, 0.7
 UI.ICON = "Interface\\Icons\\Spell_Shadow_SoulGem"
 
 local function Naowh()
@@ -32,11 +32,29 @@ local function Naowh()
 	if type(N) == "table" and type(N.THEME) == "table" then return N end
 end
 
-function UI.Theme()
+-- HUD boxes sit next to the chat window, so they use EllesmereUI chat's
+-- background: its default color at the opacity set in the chat settings.
+UI.HUD_BG = { r = 0.03, g = 0.045, b = 0.05, a = 0.55 }
+
+local function BaseTheme()
 	local T = Naowh() and _G.NaowhForever.THEME
 	if T and T.bg and T.fg and T.accent then return T end
 	return FALLBACK_THEME
 end
+
+-- NaowhForever's text and accent colors (live), on the stats box's surfaces:
+-- every window, card, button and field is drawn in the chat-box colors.
+local BOX_THEME = setmetatable({
+	bg    = { r = UI.HUD_BG.r, g = UI.HUD_BG.g, b = UI.HUD_BG.b },
+	panel = { r = 0.10, g = 0.115, b = 0.125 },
+	line  = { r = 0.22, g = 0.24, b = 0.26 },
+	-- The selected tab and primary buttons: a lighter grey of the same family.
+	selected     = { r = 0.20, g = 0.22, b = 0.24 },
+	selectedHover = { r = 0.25, g = 0.27, b = 0.29 },
+	selectedEdge = { r = 0.40, g = 0.43, b = 0.46 },
+}, { __index = function(_, k) return BaseTheme()[k] end })
+
+function UI.Theme() return BOX_THEME end
 local Theme = UI.Theme
 
 function UI.FontPath(heading)
@@ -129,11 +147,11 @@ local function ButtonRest(btn)
 		SetRGB(btn.label, T.fg)
 		return
 	end
-	local fill = btn.primary and T.accent or T.panel
+	local fill = btn.primary and T.selected or T.panel
 	btn.bg:SetColorTexture(fill.r, fill.g, fill.b, btn.primary and 1 or 0.9)
-	local edge = btn.primary and T.accent or T.line
+	local edge = btn.primary and T.selectedEdge or T.line
 	btn.border:SetColor(edge.r, edge.g, edge.b, 1)
-	SetRGB(btn.label, btn.primary and T.bg or T.fg)
+	SetRGB(btn.label, T.fg)
 end
 
 -- Marks a button as sitting on a HUD box and repaints it.
@@ -149,7 +167,7 @@ local function ButtonHover(btn)
 	if btn.hud then
 		btn.bg:SetColorTexture(0, 0, 0, 0.6)
 	else
-		local fill = btn.primary and (T.accentSoft or T.accent) or T.panel
+		local fill = btn.primary and T.selectedHover or T.panel
 		btn.bg:SetColorTexture(fill.r, fill.g, fill.b, 1)
 	end
 	btn.border:SetColor(T.accent.r, T.accent.g, T.accent.b, 1)
@@ -337,10 +355,6 @@ function UI.FieldLabel(parent, text, x, y, size, color)
 	return fs
 end
 
--- HUD boxes sit next to the chat window, so they use EllesmereUI chat's
--- background: its default color at the opacity set in the chat settings.
-UI.HUD_BG = { r = 0.03, g = 0.045, b = 0.05, a = 0.55 }
-
 -- A plain box for HUD frames such as the stats panel.
 function UI.Box(parent)
 	local f = CreateFrame("Frame", nil, parent or UIParent)
@@ -416,7 +430,7 @@ function UI.Window(name, w, h, o)
 	local outer = Border(f, "OVERLAY")
 	local title = Text(f, 20, "fg", true, "LEFT")
 	Paint(function(T)
-		bg:SetColorTexture(T.bg.r, T.bg.g, T.bg.b, BACKDROP_ALPHA)
+		bg:SetColorTexture(T.bg.r, T.bg.g, T.bg.b, 0.97)   -- the stats box's color, but solid
 		tint:SetColorTexture(T.panel.r, T.panel.g, T.panel.b, 0.6)
 		outer:SetColor(0, 0, 0, 1)
 		outer.Fit()

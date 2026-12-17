@@ -170,59 +170,6 @@ local function SpellDamage(row, school)
 	row.value:SetText(format("%d", floor(v * mult + 0.5)) .. extra)
 end
 
--- Target curses: an icon each, in colour when it's on your target, greyed when not.
--- Forever (ForeverDB, 1.60.1): Curse of the Elements now covers every magic school
--- and Curse of Shadow is gone; Winter's Chill, Shadow Weaving, Improved Shadow Bolt
--- and Fire Vulnerability only help their own caster, so they are not raid debuffs.
--- tag, spell ids (any rank), English name, icon
-local TARGET_DEBUFFS = {
-	{ "CoE", { 440892, 1311676, 1311677, 1311680, 11723, 11724 }, "Curse of the Elements", "Spell_Shadow_ChillTouch" },
-	{ "CoR", { 704, 7658, 7659, 11717 }, "Curse of Recklessness", "Spell_Shadow_UnholyStrength" },
-}
-local debuffNames   -- built once: name -> short tag
-local function DebuffNames()
-	if debuffNames then return debuffNames end
-	debuffNames = {}
-	for _, d in ipairs(TARGET_DEBUFFS) do
-		debuffNames[d[3]] = d[1]
-		for _, id in ipairs(d[2]) do
-			local name = ns.SpellName(id)
-			if name then debuffNames[name] = d[1] end
-		end
-	end
-	return debuffNames
-end
-
--- Lights up the curse icons on the row (nil = all greyed).
-local function ShowCurses(row, have)
-	for _, tex in ipairs(row.curses or {}) do
-		local on = have and have[tex.tag] or false
-		tex:SetDesaturated(not on)
-		tex:SetAlpha(on and 1 or 0.35)
-		tex:Show()
-	end
-end
-
-local function HideCurses(row)
-	for _, tex in ipairs(row.curses or {}) do tex:Hide() end
-end
-
-local function TargetDebuffs(row)
-	row.value:SetText("")
-	if not UnitExists("target") then return ShowCurses(row, nil) end
-	local names, have = DebuffNames(), {}
-	for i = 1, 255 do
-		local ok, aura = pcall(C_UnitAuras.GetDebuffDataByIndex, "target", i)
-		if not ok or issecret(aura) or (aura and issecret(aura.name)) then
-			HideCurses(row)
-			return row.value:SetText(MUTED .. "hidden|r")
-		end
-		if not aura then break end
-		if names[aura.name] then have[names[aura.name]] = true end
-	end
-	ShowCurses(row, have)
-end
-
 local SUPPRESSION_ID = 18174   -- Suppression: +1% hit per rank with all spells and attacks on Forever
 local function Suppression() return TalentRank(ns.SpellName(SUPPRESSION_ID) or "Suppression") end
 
@@ -250,16 +197,6 @@ local STATS = {
 		local base, casting = GetManaRegen()
 		if issecret(base) or issecret(casting) then return r.value:SetFormattedText("%.1f/s", base) end
 		r.value:SetText(format("%.0f %s/ %.0f casting|r", base * 5, MUTED, casting * 5))
-	end },
-	{ key = "resists", label = "Resists", icon = "Spell_Shadow_AntiShadow", fn = function(r)
-		local v = {}
-		for i = 2, 6 do v[#v + 1] = select(2, UnitResistance("player", i)) end
-		r.value:SetFormattedText("|cffff5c5c%d|r |cff5cff5c%d|r |cff5cc8ff%d|r |cffaa66ff%d|r |cffd98cff%d|r", unpack(v))
-	end },
-	{ key = "debuffs", label = "Target", icon = "Spell_Shadow_ChillTouch", fn = TargetDebuffs },
-	{ key = "shards", label = "Shards", icon = "INV_Misc_Gem_Amethyst_02", fn = function(r)
-		local n = ns.ItemCount({ ns.SOUL_SHARD })
-		r.value:SetText(n == 0 and "|cfff87171" .. n .. "|r" or n <= 2 and "|cfffacc14" .. n .. "|r" or tostring(n))
 	end },
 	{ key = "healthstone", label = "Healthstone", icon = "INV_Stone_04", fn = function(r)
 		r.value:SetText(ns.ItemCount(ns.HEALTHSTONES) > 0 and "|cff4dd17ayes|r" or "|cfff87171none|r")
@@ -333,22 +270,6 @@ function M:Init()
 		row.value:SetPoint("RIGHT", -PADDING, 0)
 		row.value:SetPoint("LEFT", row.label, "RIGHT", 6, 0)
 		row.value:SetWordWrap(false)
-		if def.key == "debuffs" then
-			-- Curse icons at the right edge, last one rightmost.
-			row.curses = {}
-			local prev
-			for k = #TARGET_DEBUFFS, 1, -1 do
-				local d = TARGET_DEBUFFS[k]
-				local tex = row:CreateTexture(nil, "ARTWORK")
-				tex:SetSize(16, 16)
-				tex:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-				tex:SetTexture(ns.SpellIcon(d[2][1]) or ("Interface\\Icons\\" .. d[4]))
-				if prev then tex:SetPoint("RIGHT", prev, "LEFT", -4, 0) else tex:SetPoint("RIGHT", -PADDING, 0) end
-				tex.tag = d[1]
-				row.curses[k] = tex
-				prev = tex
-			end
-		end
 		if def.tooltip then
 			-- Hover for details; shift-click runs the row's action, other clicks
 			-- still open the summon menu like the rest of the panel.

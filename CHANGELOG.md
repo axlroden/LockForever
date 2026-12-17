@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Summon queue: a keyword anywhere in a message counts ("123 por favor", "can I get 123"), as a
+  whole word, so "1234" or "summoner" don't. Tick "Whole message must be the keyword" for the old way.
+- Summon announce and whisper name the player you started the Ritual on, even if you target
+  the next one before the cast ends. A Ritual that fails or is interrupted puts them back to waiting.
+- Stats panel: the Target (curses), Shards and Resists lines are gone.
 - Removed the buff bar, its Buffs tab and `/plock buffs`, and the soulstone reminders (buff bar and
   ready check): the BuffReminders addon does this now. Soulstone announcements, the timer and the
   death notice stay.
