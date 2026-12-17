@@ -96,6 +96,14 @@ ns.defaults = {
 			showTicks = true,     -- bonus tick lines with their letter
 			showCount = true,     -- landed / coming
 		},
+		-- Boss debuffs (Debuffs.lua): CoE, CoR and Faerie Fire on your target
+		debuffs = {
+			enabled = true, pos = nil,
+			size = 36,
+			when = "boss",        -- boss (level ??), elite (also elites), any (any enemy)
+			onlyMissing = false,  -- hide the ones that are up
+			track = { coe = true, cor = true, ff = true },
+		},
 		-- Soul shard cleanup (Shards.lua)
 		shards = {
 			enabled = true,
@@ -353,6 +361,7 @@ local HELP = {
 	"/plock procs  - preview the proc bar (shows the procs you can get)",
 	"/plock auras  - list your buffs with their spell ids",
 	"/plock wrack  - show a sample Wrack channel on the Wrack bar",
+	"/plock debuffs  - say which boss debuffs your target has",
 	"/plock gold [reset]  - gold earned / spent this session (reset starts over)",
 	"/plock unlock | lock  - move the stats panel, proc bar, pet button and queue",
 	"/plock profile <name>  - switch to (or create) a profile",
@@ -374,6 +383,8 @@ function PL:SlashCmd(input)
 		ns.ToggleProcPreview()
 	elseif cmd == "auras" then
 		ns.ListPlayerAuras()
+	elseif cmd == "debuffs" or cmd == "curses" then
+		ns.DebuffReport()
 	elseif cmd == "wrack" then
 		ns.WrackTest()
 	elseif cmd == "gold" then
@@ -397,6 +408,7 @@ function ns.ResetPositions()
 	ns.db.profile.stats.pos, ns.db.profile.summon.pos = nil, nil
 	ns.db.profile.summon.menuPos = nil
 	ns.db.profile.pets.pos = nil
+	ns.db.profile.debuffs.pos = nil
 	ns.db.profile.wrack.pos, ns.db.profile.wrack.attach = nil, true
 	ns.db.profile.procs.pos, ns.db.profile.procs.attach = nil, true
 	ns.db.profile.procs.x, ns.db.profile.procs.y = 0, 0

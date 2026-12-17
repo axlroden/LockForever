@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: |cff9482c9Pytte|r Lock
-## Notes: Warlock helper: stats panel, summon queue (123), soulstone announce and timer, proc bar, channel ticks, Wrack bar, shard cleanup, profiles.
+## Notes: Warlock helper: stats panel, summon queue (123), soulstone announce and timer, proc bar, channel ticks, Wrack bar, boss debuffs (CoE, CoR, Faerie Fire), shard cleanup, profiles.
 ## Author: Pytte
 ## Version: 0.1.0
 ## IconTexture: Interface\Icons\Spell_Shadow_SoulGem
@@ -23,5 +23,6 @@ ProcData.lua
 Procs.lua
 Ticks.lua
 Wrack.lua
+Debuffs.lua
 Shards.lua
 Options.lua

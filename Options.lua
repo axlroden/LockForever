@@ -8,7 +8,7 @@ local WIN_W, WIN_H = 680, 640
 local LABEL_W, COL_W, ROW, TOGGLE_ROW = 190, 290, 34, 24
 local TAB_Y = -UI.HEADER - 8
 local CONTENT_TOP = TAB_Y - 28 - 8
-local PAGE_ORDER = { "General", "Stats", "Summons", "Soulstone", "Procs", "Channels" }
+local PAGE_ORDER = { "General", "Stats", "Summons", "Soulstone", "Procs", "Channels", "Debuffs" }
 local win, current
 local pages, tabs, controls = {}, {}, {}
 
@@ -296,6 +296,24 @@ local function BuildWrack()
 	p:Done()
 end
 
+local WHEN = { { "boss", "Bosses (level ??)" }, { "elite", "Bosses and elites" }, { "any", "Any enemy" } }
+
+local function BuildDebuffs()
+	local p = NewPage("Debuffs", "Curse of the Elements, Curse of Recklessness and Faerie Fire on the boss you target.")
+	local c = p:Section("Boss debuffs", "red with MISSING when it's not on the target, dim and green while it is")
+	Toggles(c, { { "Show boss debuffs", "debuffs.enabled" },
+		{ "Only show the missing ones", "debuffs.onlyMissing" } })
+	ChoiceRow(c, "Show on", "debuffs.when", WHEN, 200)
+	ChoiceRow(c, "Icon size", "debuffs.size", SIZES, 120)
+	c = p:Section("Track")
+	Toggles(c, { { "Curse of the Elements", "debuffs.track.coe" },
+		{ "Curse of Recklessness", "debuffs.track.cor" },
+		{ "Faerie Fire (druid)", "debuffs.track.ff" } })
+	Buttons(c, { { "Check target", function() ns.DebuffReport() end, false, "Say which of them your target has (also /plock debuffs)." } }, 160)
+	Note(c, "Anyone's curse or Faerie Fire counts. Unlock frames on the General tab to drag the icons.")
+	p:Done()
+end
+
 local function Select(name)
 	current = pages[name] and name or "General"
 	for n, page in pairs(pages) do page.scroll:SetShown(n == current) end
@@ -322,7 +340,7 @@ function ns.BuildOptions()
 		tab:SetPoint("TOPLEFT", UI.PAD + (i - 1) * (tabW + 6), TAB_Y)
 		tabs[name] = tab
 	end
-	BuildGeneral(); BuildStats(); BuildSummons(); BuildSoulstone(); BuildProcs(); BuildWrack()
+	BuildGeneral(); BuildStats(); BuildSummons(); BuildSoulstone(); BuildProcs(); BuildWrack(); BuildDebuffs()
 	ns.optionControls = controls
 	win:SetScript("OnShow", function() Select(current or "General") end)
 end

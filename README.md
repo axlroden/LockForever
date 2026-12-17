@@ -20,6 +20,9 @@ click-to-summon queue, soulstone announcements and a proc bar, all with profiles
 - **Proc bar** - trinket, enchant, set and talent procs (and on-use trinket buffs) as icons with
   a timer, sitting just above the Cooldown Manager (Blizzard's or EllesmereUI's), or anywhere
   you drag it. Pick which procs to track, or add your own buff names / spell ids.
+- **Boss debuffs** - Curse of the Elements, Curse of Recklessness and Faerie Fire while you
+  target a boss: dim with a green edge while they're up, bright red with MISSING when not.
+  Anyone's counts, and it keeps working in combat.
 - **Profiles** - named setups (Raid, Dungeon, Solo...) with their own trackers, messages and
   positions. Create, switch, copy, reset and delete them in the settings.
 
@@ -28,7 +31,7 @@ settings, the summon queue and the summon menu move with a plain drag (the menu 
 you left it). Frames with click buttons only move out of combat.
 
 Settings open in Pytte Lock's own window (tabs: General, Stats, Summons, Soulstone, Procs,
-Channels): the gear on the stats panel or the queue, right-click the minimap icon, or `/plock`.
+Channels, Debuffs): the gear on the stats panel or the queue, right-click the minimap icon, or `/plock`.
 
 ## Commands
 
@@ -38,6 +41,7 @@ Channels): the gear on the stats panel or the queue, right-click the minimap ico
 | `/plock summon` | Show / hide the summon queue |
 | `/plock menu` | Show / hide the summon menu (your group) |
 | `/plock procs` | Preview the proc bar |
+| `/plock debuffs` | Say which boss debuffs your target has |
 | `/plock auras` | List your buffs with their spell ids (for custom procs) |
 | `/plock gold [reset]` | Gold earned / spent this session; `reset` starts a new session |
 | `/plock stats` | Turn the stats panel on or off |

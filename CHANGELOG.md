@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Boss debuffs: Curse of the Elements, Curse of Recklessness and Faerie Fire as icons while you
+  target a boss, red with MISSING when one isn't on it. New Debuffs tab; `/plock debuffs`.
 - Summon queue: a keyword anywhere in a message counts ("123 por favor", "can I get 123"), as a
   whole word, so "1234" or "summoner" don't. Tick "Whole message must be the keyword" for the old way.
 - Summon announce and whisper name the player you started the Ritual on, even if you target
