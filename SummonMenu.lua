@@ -8,13 +8,13 @@ local M = ns.Module("summonMenu")
 local floor, max, ceil = math.floor, math.max, math.ceil
 
 -- The look of the panel's big numbers: solid dark, flat tiles, small gaps.
-local MAX_MEMBERS, BTN_W, BTN_H, GAP = 40, 140, 24, 3
+local MAX_MEMBERS, BTN_W, BTN_H, GAP = 40, 150, 32, 3
 local HEAD, FOOT, PAD, MIN_W = 26, 20, 5, 200
 local TILE = { r = 0.09, g = 0.105, b = 0.125 }
 local TILE_HOVER = { r = 0.16, g = 0.18, b = 0.21 }
 local ASKED = { r = 0.98, g = 0.80, b = 0.08 }
 local ICON = 698   -- Ritual of Summoning
-local menu, buttons
+local menu, buttons, ticker
 
 local function ClassColor(unit)
 	local ok, _, class = pcall(UnitClass, unit)
@@ -47,6 +47,17 @@ local function Members()
 end
 M.Members = Members
 
+-- Distance and zone under each name. Only text, so it also follows in combat.
+local function ShowWhere()
+	for _, b in ipairs(buttons) do
+		if b.member and b:IsShown() then
+			local where, near = ns.Where(b.member.name)
+			b.where:SetText(where)
+			UI.SetRGB(b.where, near and UI.GOOD or UI.Theme().muted)
+		end
+	end
+end
+
 local function Populate()
 	if not menu or InCombatLockdown() then return end
 	local list = Members()
@@ -72,6 +83,7 @@ local function Populate()
 			b.tag:SetText(m.asked and "asked" or "")
 		end
 	end
+	ShowWhere()
 	menu.hint:SetShown(#list > 0)
 	menu.empty:SetShown(#list == 0)
 	menu:SetSize(w, HEAD + (#list > 0 and rows * (BTN_H + GAP) - GAP + FOOT or BTN_H + PAD))
@@ -140,6 +152,11 @@ function M:Init()
 	menu.hint:SetPoint("CENTER", menu, "BOTTOM", 0, FOOT / 2)
 	menu.hint:SetText("Left-click: summon     Right-click: target")
 
+	menu:SetScript("OnShow", function()
+		if not ticker then ticker = C_Timer.NewTicker(1, ShowWhere) end
+	end)
+	menu:SetScript("OnHide", function() if ticker then ticker:Cancel(); ticker = nil end end)
+
 	buttons = {}
 	for i = 1, MAX_MEMBERS do
 		local b = CreateFrame("Button", nil, menu, "SecureActionButtonTemplate")
@@ -155,11 +172,15 @@ function M:Init()
 		b.bar:SetPoint("BOTTOMLEFT")
 		b.bar:SetWidth(2)
 		b.label = UI.Text(b, 12, nil, true, "LEFT")
-		b.label:SetPoint("LEFT", 9, 0)
-		b.label:SetPoint("RIGHT", -40, 0)
+		b.label:SetPoint("TOPLEFT", 9, -4)
+		b.label:SetPoint("TOPRIGHT", -40, -4)
 		b.label:SetWordWrap(false)
+		b.where = UI.Text(b, 10, "muted", false, "LEFT")
+		b.where:SetPoint("BOTTOMLEFT", 9, 4)
+		b.where:SetPoint("BOTTOMRIGHT", -5, 4)
+		b.where:SetWordWrap(false)
 		b.tag = UI.Text(b, 10, nil, false, "RIGHT")
-		b.tag:SetPoint("RIGHT", -7, 0)
+		b.tag:SetPoint("TOPRIGHT", -7, -4)
 		UI.SetRGB(b.tag, ASKED)
 		b:HookScript("PostClick", function(self, button, down)
 			if down or not self.member then return end

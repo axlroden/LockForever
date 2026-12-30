@@ -8,7 +8,7 @@ local M = ns.Module("summon")
 local format, floor, max = string.format, math.floor, math.max
 
 local RITUAL_ID = 698
-local MAX_ROWS, ROW_H, WIDTH = 10, 26, 310
+local MAX_ROWS, ROW_H, WIDTH = 10, 32, 310
 local INNER = WIDTH - UI.PAD * 2
 
 local queue = {}          -- { key, name, sender, since, status, summonedAt }
@@ -103,6 +103,9 @@ local function Refresh()
 		e = row.entry
 		if e and row:IsShown() then
 			row.label:SetText(e.name)
+			local where, near = ns.Where(e.sender)
+			row.where:SetText(where)
+			UI.SetRGB(row.where, near and UI.GOOD or T.muted)
 			local c, text = T.muted, "waiting " .. ns.FormatTime(now - e.since)
 			if e.status == "summoning" then
 				c, text = T.accent, "summoning..."
@@ -315,8 +318,12 @@ function M:Init()
 		row:SetPoint("TOPLEFT", UI.PAD, -UI.HEADER - UI.PAD - (i - 1) * (ROW_H + 2))
 		row:RegisterForClicks("AnyUp", "AnyDown")
 		row.label:ClearAllPoints()
-		row.label:SetPoint("LEFT", 10, 0)
+		row.label:SetPoint("TOPLEFT", 10, -4)
 		row.label:SetJustifyH("LEFT")
+		row.where = UI.Text(row, 10, "muted", false, "LEFT")   -- distance and zone
+		row.where:SetPoint("BOTTOMLEFT", 10, 4)
+		row.where:SetPoint("BOTTOMRIGHT", -110, 4)
+		row.where:SetWordWrap(false)
 		row.status = UI.Text(row, 11, "muted", false, "RIGHT")
 		row.status:SetPoint("RIGHT", -30, 0)
 		row.del = UI.Button(row, "x", 20, 18, function() if row.entry then M.Remove(row.entry.key) end end, false, "Remove from the queue")

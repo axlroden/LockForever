@@ -26,7 +26,8 @@ be everything for everyone.
   one to use Fel Domination first. Grey: you can't cast it now.
 - **Other bars** - Naowh Forever's top bar and the game's micro menu can take the panel's look and
   hang on any side of it, so they form one strip. Off by default; on the Panel page.
-- **Summon menu** - your whole group as class-coloured buttons, people who typed `123` first.
+- **Summon menu** - your whole group as class-coloured buttons, people who typed `123` first,
+  with distance and zone under each name (green: already next to you).
   **Left-click** a name to cast Ritual of Summoning on them, **right-click** to target.
 - **Summon queue** - people type `123` (or your keywords) in say, party, raid, whisper, yell or
   guild; `-123` leaves. **Left-click** a name to target them, **right-click** to cast Ritual of

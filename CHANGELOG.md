@@ -1,5 +1,10 @@
 # Lock Forever
 
+## 0.1.1
+
+- **Summon menu and queue** show where everyone is: distance and zone under each name, green when
+  they're already next to you, and who is offline.
+
 ## 0.1.0
 
 First release. A highly opinionated warlock addon: everything in it is there because it's how I play.

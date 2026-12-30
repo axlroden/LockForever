@@ -395,6 +395,42 @@ function ns.FullName(name)
 	return ns.DisplayName(name)
 end
 
+-- A group member's zone. The raid roster knows it for everyone in a raid; in a
+-- party it's the name of the map they are on.
+local function ZoneOf(unit)
+	local index = tonumber(unit:match("^raid(%d+)$"))
+	if index and GetRaidRosterInfo then
+		local zone = select(7, GetRaidRosterInfo(index))
+		if ns.Readable(zone) and zone ~= "" then return zone end
+	end
+	local id = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit(unit)
+	local info = ns.Readable(id) and C_Map.GetMapInfo(id)
+	if info and ns.Readable(info.name) and info.name ~= "" then return info.name end
+end
+
+-- Yards between you and a group member. Only known on the same continent: the
+-- game gives no positions inside instances.
+local function YardsTo(unit)
+	if not UnitPosition then return nil end
+	local x, y, _, map = UnitPosition(unit)
+	local px, py, _, pmap = UnitPosition("player")
+	if not ns.Readable(x, y, map, px, py, pmap) or map ~= pmap then return nil end
+	return ((x - px) ^ 2 + (y - py) ^ 2) ^ 0.5
+end
+
+-- Where someone in your group is, for the summon queue and menu:
+-- "450 yd · Stranglethorn Vale", and whether they're already next to you.
+local NEXT_TO_YOU = 40
+function ns.Where(name)
+	local unit = ns.UnitFor(name)
+	if not unit then return "", false end
+	local online = UnitIsConnected(unit)
+	if ns.Readable(online) and not online then return "offline", false end
+	local zone, yards = ZoneOf(unit), YardsTo(unit)
+	local far = yards and (yards >= 1000 and format("%.1fk yd", yards / 1000) or format("%d yd", floor(yards + 0.5)))
+	return far and zone and far .. " · " .. zone or far or zone or "", yards ~= nil and yards <= NEXT_TO_YOU
+end
+
 --==========================================================================
 --  SPELLS AND ITEMS
 --==========================================================================
