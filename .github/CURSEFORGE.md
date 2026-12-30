@@ -59,6 +59,10 @@ Curse of the Elements, Curse of Recklessness and Faerie Fire on the boss, whoeve
 
 - **Summon queue.** People type `123` in chat and land on a list. One button summons the next in line.
 - **Summon menu.** Click the panel for your whole group as buttons, the ones who asked on top.
+- **Distance and zone** under every name. Green means they're already next to you.
+
+![The summon menu with everyone's distance and zone](page/menu.png)
+
 - **Soulstone.** Announces it, keeps the timer, and tells you when the stone is spent.
 - **Give Healthstone.** A button on the trade window. You still press Trade yourself.
 

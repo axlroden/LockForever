@@ -1,7 +1,7 @@
 import subprocess,sys,os,pathlib,shutil
 from PIL import Image
 CH=r"C:\Program Files\Google\Chrome\Application\chrome.exe"; here=pathlib.Path(__file__).parent.resolve()
-SC=dict(banner=(300,4,15),panel=(270,15.5,15),styles=(420,0,1),wrack=(300,7.4,15),procs=(250,9,15),debuffs=(250,9,10),summon=(560,14,12))
+SC=dict(banner=(300,4,15),panel=(270,15.5,15),styles=(420,0,1),wrack=(300,7.4,15),procs=(250,9,15),debuffs=(250,9,10),summon=(640,14,12),menu=(420,0,1))
 def shoot(s,a,b,fps,H,out):
     subprocess.run([CH,"--headless=new","--disable-gpu","--hide-scrollbars","--allow-file-access-from-files",f"--user-data-dir={here/'prof'}","--force-device-scale-factor=1","--virtual-time-budget=4000",f"--window-size=960,{H*(b-a)}",f"--screenshot={out}",f"{(here/'page.html').as_uri()}?s={s}&a={a}&b={b}&fps={fps}"],check=True,capture_output=True)
 def test(s,ts):
