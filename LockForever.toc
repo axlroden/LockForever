@@ -3,28 +3,38 @@
 ## Notes: A highly opinionated warlock addon, built around how I play: a panel with your stones, shards, demons and stats, a summon queue (123), proc bar, Wrack bar, channel ticks and boss debuffs.
 ## Author: Pytte
 ## Version: 0.1.1
-## IconTexture: Interface\AddOns\LockForever\Icon.tga
+## IconTexture: Interface\AddOns\LockForever\Media\Icon.tga
 ## SavedVariables: LockForeverDB
 ## OptionalDeps: NaowhForever, NaowhForever_QoL
 ## X-Category: Class
 ## X-License: MIT
 ## X-Curse-Project-ID: 1920445
 
-embeds.xml
-UI.lua
-Core.lua
-Gold.lua
-Stats.lua
-Summon.lua
-SummonMenu.lua
-Soulstone.lua
-Trade.lua
-Pets.lua
-Bars.lua
-ProcData.lua
-Procs.lua
-Ticks.lua
-Wrack.lua
-Debuffs.lua
-Shards.lua
-Options.lua
+Libs\embeds.xml
+
+# Look, saved settings and events: everything below needs these
+Core\UI.lua
+Core\Core.lua
+
+# The panel and what hangs on it
+Panel\Gold.lua
+Panel\Stats.lua
+Panel\Pets.lua
+Panel\Bars.lua
+Panel\Shards.lua
+
+# Summons, soulstones and healthstones for others
+Group\Summon.lua
+Group\SummonMenu.lua
+Group\Soulstone.lua
+Group\Trade.lua
+
+# Procs, channels and the boss
+Combat\ProcData.lua
+Combat\Procs.lua
+Combat\Ticks.lua
+Combat\Wrack.lua
+Combat\Debuffs.lua
+
+# The settings window, last: it lists what the others offer
+Core\Options.lua

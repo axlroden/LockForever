@@ -91,6 +91,17 @@ drawn by the game's own aura container, filtered to the tracked spell ids, so it
 combat. The summon queue and menu can only be rebuilt out of combat (secure click buttons can't
 change in combat); new requests appear afterwards. The same goes for the bars attached to the panel.
 
+## Folders
+
+| Folder | What's in it |
+|---|---|
+| `Core` | Look, saved settings, events, slash commands and the settings window |
+| `Panel` | The panel with stats and stones, gold, pet button, attached bars, shard cleanup |
+| `Group` | Summon queue and menu, soulstone, Give Healthstone |
+| `Combat` | Proc bar, channel ticks, Wrack bar, boss debuffs |
+| `Media` | The icon |
+| `Libs` | Ace3 and the minimap button library |
+
 ## License
 
 MIT. See [LICENSE](LICENSE).

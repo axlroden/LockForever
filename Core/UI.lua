@@ -25,7 +25,7 @@ UI.HEADER, UI.PAD, UI.FOOTER = 52, 12, 20
 UI.CARD_PAD = 10
 local HEADER, PAD = UI.HEADER, UI.PAD
 local DISABLED_ALPHA = 0.4
-UI.ICON = "Interface\\AddOns\\LockForever\\Icon.tga"
+UI.ICON = "Interface\\AddOns\\LockForever\\Media\\Icon.tga"
 
 local function Naowh()
 	local N = _G.NaowhForever
