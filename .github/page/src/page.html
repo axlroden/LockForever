@@ -14,7 +14,7 @@ body{font-family:N;color:#eef2ff;background:#0d0915;-webkit-font-smoothing:antia
 .cap{position:absolute;left:0;right:0;text-align:center;font-size:25px;color:#efe9ff}
 .cap b{color:#8df06a;font-weight:400}.cap i{color:#b79bf0;font-style:normal}
 .lab{position:absolute;font-size:16px;color:#a99bcb;letter-spacing:.5px;white-space:pre}
-</style><body><script src=demon.js></script><script>
+</style><body><script src=skull.js></script><script>
 const P=new URLSearchParams(location.search), S=P.get('s'), A=+P.get('a')||0, B=+P.get('b')||1, FPS=+P.get('fps')||15;
 const cv=document.createElement('canvas').getContext('2d');
 const tw=(s,z)=>{cv.font=z+'px N';return Math.ceil(cv.measureText(s).width)};
@@ -41,7 +41,7 @@ function strip(st,x0,y0,k){let x=3,h='',pos=[];
 const SC={};
 // ================= banner
 SC.banner={H:300,T:4,f(t){const T=4,p=t/T,f=.5+.32*Math.sin(p*2*Math.PI)+.18*Math.sin(p*6*Math.PI+1);
- return`${embers(t,T,960,300,30)}<svg class=abs style="left:50px;top:2px" width=296 height=296 viewBox="0 0 400 400">${demon(f)}</svg>
+ return`${embers(t,T,960,300,30)}<svg class=abs style="left:50px;top:2px" width=296 height=296 viewBox="0 0 400 400">${skull(f)}</svg>
  <div class=abs style="left:372px;top:66px;font-size:92px;line-height:92px;text-shadow:0 4px 0 #0a0612"><span style="color:#a98cf0">Lock</span> Forever</div>
  <div class=abs style="left:376px;top:168px;font-size:30px;color:#efe9ff">A highly opinionated warlock addon</div>
  <div class=abs style="left:376px;top:212px;font-size:21px;color:#a99bcb">For WoW Forever. Built around how I play.</div>`}};
