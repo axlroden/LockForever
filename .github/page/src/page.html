@@ -1,0 +1,111 @@
+<!doctype html><meta charset=utf-8><style>
+@font-face{font-family:N;src:url(n.ttf)}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:N;color:#eef2ff;background:#0d0915;-webkit-font-smoothing:antialiased}
+.fr{position:relative;overflow:hidden;background:#0d0915}
+.bg{position:absolute;inset:0;background:radial-gradient(70% 120% at 50% 45%,#33205a 0%,#1c1233 50%,#0d0915 100%)}
+.abs{position:absolute}.ui{position:absolute;transform-origin:0 0}
+.box{position:absolute;background:#0a0d0f;border:1px solid #000}
+.ic{position:absolute;background-size:116% 116%;background-position:center}
+.ic.off{filter:grayscale(1) brightness(.6)}
+.bd{position:absolute;inset:0;border:1px solid #000}
+.num{position:absolute;left:0;right:0;bottom:1px;text-align:center;font-size:12px;line-height:13px;text-shadow:1px 0 #000,-1px 0 #000,0 1px #000,0 -1px #000,1px 1px #000,-1px 1px #000,1px -1px #000,-1px -1px #000}
+.t{position:absolute;white-space:pre;text-shadow:1px 1px 0 #000}
+.cap{position:absolute;left:0;right:0;text-align:center;font-size:25px;color:#efe9ff}
+.cap b{color:#8df06a;font-weight:400}.cap i{color:#b79bf0;font-style:normal}
+.lab{position:absolute;font-size:16px;color:#a99bcb;letter-spacing:.5px;white-space:pre}
+</style><body><script src=demon.js></script><script>
+const P=new URLSearchParams(location.search), S=P.get('s'), A=+P.get('a')||0, B=+P.get('b')||1, FPS=+P.get('fps')||15;
+const cv=document.createElement('canvas').getContext('2d');
+const tw=(s,z)=>{cv.font=z+'px N';return Math.ceil(cv.measureText(s).width)};
+const cl=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)), lerp=(a,b,t)=>a+(b-a)*t, ez=t=>{t=cl(t);return t*t*(3-2*t)};
+const ic=(n,x,y,s,o={})=>`<div class="ic ${o.off?'off':''}" style="left:${x}px;top:${y}px;width:${s}px;height:${s}px;background-image:url(ic/${n}.jpg);${o.st||''}"></div>`+
+ `<div class=abs style="left:${x}px;top:${y}px;width:${s}px;height:${s}px">${o.in||''}<div class=bd style="border-color:${o.bd||'#000'}"></div>${o.num!=null?`<div class=num style="${o.nst||''}">${o.num}</div>`:''}</div>`;
+const G='#4dd17a',Y='#facc14';
+const ptr=(x,y,age)=>`${age>=0&&age<.45?`<div class=abs style="left:${x-34*age/.45-4}px;top:${y-34*age/.45-4}px;width:${68*age/.45+8}px;height:${68*age/.45+8}px;border-radius:50%;border:3px solid rgba(160,255,120,${1-age/.45})"></div>`:''}
+<svg class=abs style="left:${x-2}px;top:${y-2}px" width=34 height=40 viewBox="0 0 17 20"><path d="M1 1v14l3.6-3.3 2.4 5.6 2.7-1.2-2.4-5.4H12z" fill="${age>=0&&age<.15?'#b7ff9a':'#fff'}" stroke="#000" stroke-width="1.2" stroke-linejoin="round"/></svg>`;
+// path of the pointer: [time, x, y] keys, clicks at times
+const at=(keys,t)=>{let p=keys[0];for(const k of keys){if(k[0]>t){const q=ez((t-p[0])/(k[0]-p[0]));return[lerp(p[1],k[1],q),lerp(p[2],k[2],q)]}p=k}return[p[1],p[2]]};
+const since=(list,t)=>{let a=-1;for(const c of list)if(t>=c)a=t-c;return a};
+const capt=(list,t,y)=>{let h='';for(let i=0;i<list.length;i++){const[f,s]=list[i],e=i+1<list.length?list[i+1][0]:1e9;if(t>=f&&t<e){h=`<div class=cap style="top:${y}px;opacity:${Math.min(1,(t-f)/.2)}">${s}</div>`}}return h};
+// deterministic noise
+const rnd=i=>{const x=Math.sin(i*127.1+311.7)*43758.5453;return x-Math.floor(x)};
+const embers=(t,T,W,H,n,seed=0)=>{let h='';for(let i=0;i<n;i++){const a=rnd(i+seed),b=rnd(i+seed+50),c=rnd(i+seed+99);const k=1+Math.floor(c*2);const p=((t/T)*k+a)%1;const x=b*W+Math.sin(p*6.28+a*9)*14,y=H+10-p*(H+20);const o=Math.sin(p*3.1416)*(.35+.6*c);const s=2+3*a;h+=`<div class=abs style="left:${x}px;top:${y}px;width:${s}px;height:${s}px;border-radius:50%;background:${i%3?'#a77bff':'#8df06a'};opacity:${o};box-shadow:0 0 ${s*2.2}px ${i%3?'#7d4be0':'#5fe04a'}"></div>`}return h};
+// ---- the strip, laid out like Stats.lua (LayoutStrip)
+function strip(st,x0,y0,k){let x=3,h='',pos=[];
+ const icons=[['inv_stone_04',st.hs],['spell_shadow_soulgem',st.ss],[st.wp=='sp'?'inv_misc_gem_sapphire_01':'inv_misc_gem_bloodstone_02',st.ws],['inv_misc_gem_amethyst_02',{num:st.shards}],['spell_shadow_summonimp',st.pet||{}]];
+ for(const[n,o]of icons){h+=ic(n,x,3,26,o);pos.push(x0+(x+13)*k);x+=26}
+ const rows=[['spell_shadow_shadowbolt',st.sh,st.shc],['spell_fire_firebolt02',st.fi],['spell_fire_flameshock',st.cr],['spell_shadow_unsummonbuilding',st.hi],['spell_shadow_burningspirit',st.mp],['inv_misc_coin_01',st.go,G]];
+ for(const[n,v,c]of rows){x+=13;h+=ic(n,x,7,18,{st:'',bd:'transparent'});h+=`<div class=t style="left:${x+23}px;top:7px;font-size:15px;line-height:18px;color:${c||'#eef2ff'}">${v}</div>`;x+=23+tw(v,15)}
+ const w=x+10;return{w,pos,html:`<div class=ui style="left:${x0}px;top:${y0}px;transform:scale(${k})"><div class=box style="width:${w}px;height:32px"></div>${h}${st.extra||''}</div>`}}
+const SC={};
+// ================= banner
+SC.banner={H:300,T:4,f(t){const T=4,p=t/T,f=.5+.32*Math.sin(p*2*Math.PI)+.18*Math.sin(p*6*Math.PI+1);
+ return`${embers(t,T,960,300,30)}<svg class=abs style="left:50px;top:2px" width=296 height=296 viewBox="0 0 400 400">${demon(f)}</svg>
+ <div class=abs style="left:372px;top:66px;font-size:92px;line-height:92px;text-shadow:0 4px 0 #0a0612"><span style="color:#a98cf0">Lock</span> Forever</div>
+ <div class=abs style="left:376px;top:168px;font-size:30px;color:#efe9ff">A highly opinionated warlock addon</div>
+ <div class=abs style="left:376px;top:212px;font-size:21px;color:#a99bcb">For WoW Forever. Built around how I play.</div>`}};
+// ================= panel in use
+SC.panel={H:270,T:15.5,f(t){const k=1.62,y0=88;
+ const c={hs:1.2,ss:3.4,ss2:5.2,hov:6.8,pick:8.2,use:9.9,sac:12.2};
+ const st={shards:15,wp:t<c.pick?'fs':'sp',fi:'747',cr:'7.5%',hi:'8.2%',mp:'50'};
+ st.hs=t<c.hs?{off:1}:{bd:G}; if(t>=c.hs)st.shards--;
+ st.ss=t<c.ss?{off:1}:t<c.ss2?{bd:G}:{bd:Y,num:t<c.ss2+1?'30m':'29m'}; if(t>=c.ss)st.shards--;
+ st.ws=t<c.pick?{off:1}:t<c.use?{bd:G}:{bd:Y,num:t<c.use+.8?'1h':'59m'}; if(t>=c.pick)st.shards--;
+ const sq=ez((t-c.sac)/.5);st.sh=String(Math.round(lerp(700,805,sq)));st.shc=t>=c.sac&&t<c.sac+1.6?'#c9a6ff':null;
+ st.pet={};
+ st.go='+'+(3+Math.floor((96+Math.floor(t*2))/100))+'g '+((96+Math.floor(t*2))%100)+'s';
+ if(t>=c.hov&&t<c.pick+.45)st.extra=`<div class=abs style="left:55px;top:31px">${ic('inv_misc_gem_bloodstone_02',0,0,26,{off:1})}${ic('inv_misc_gem_sapphire_01',0,26,26,t<c.pick?{off:1}:{bd:G})}</div>`;
+ const w=strip({...st,sh:'805',go:'+4g 26s'},0,0,k).w*k,x0=(960-w)/2;const s=strip(st,x0,y0,k),yi=y0+16*k,X=s.pos;
+ const keys=[[0,620,215],[.4,620,215],[1.1,X[0]+4,yi+4],[2.6,X[0]+4,yi+4],[3.2,X[1]+4,yi+4],[5.9,X[1]+4,yi+4],[6.7,X[2]+4,yi+4],[7.4,X[2]+4,yi+4],[8.0,X[2]+4,yi+4+42*k],[8.9,X[2]+4,yi+4+42*k],[9.6,X[2]+4,yi+4],[11,X[2]+4,yi+4],[11.9,X[4]+4,yi+4],[13.4,X[4]+4,yi+4],[14.6,620,215]];
+ const[px,py]=at(keys,t);
+ return s.html+capt([[0,'Everything I need, in <i>one slim strip</i>'],[c.hs-.3,'Click: make a <b>Healthstone</b>'],[c.ss-.3,'Click: make a <b>Soulstone</b>'],[c.ss2-.3,'Click again: <b>soulstone your target</b>'],[c.hov-.3,'Hover: pick <b>Firestone</b> or <b>Spellstone</b>'],[c.use-.4,'Click again: <b>on your weapon</b>, with the time left'],[c.sac-.5,'Right-click the pet: <b>Demonic Sacrifice</b>, and the numbers follow'],[14.4,'Everything I need, in <i>one slim strip</i>']],t,34)+ptr(px,py,since([c.hs,c.ss,c.ss2,c.pick,c.use,c.sac],t))}};
+// ================= both styles
+SC.styles={H:420,T:0,f(){const st={hs:{bd:G},ss:{bd:Y,num:'28m'},ws:{bd:Y,num:'1h'},wp:'fs',shards:14,sh:'805',fi:'747',cr:'7.5%',hi:'8.2%',mp:'50',go:'+3g 96s'};
+ const k=1.45,s0=strip(st,0,0,k),s=strip(st,(960-s0.w*k)/2,56,k);
+ const col={sh:'151,89,255',fi:'255,120,41'};const tile=(x,l,n,sub,c)=>`<div class=abs style="left:${x}px;top:5px;width:103.5px;height:68px;background:linear-gradient(180deg,rgba(${c},.10),rgba(${c},.45));border-bottom:2px solid rgb(${c});text-align:center"><div class=t style="left:0;right:0;top:7px;font-size:9px;line-height:11px">${l}</div><div class=t style="left:0;right:0;top:18px;font-size:29px;line-height:33px">${n}</div><div class=t style="left:0;right:0;top:50px;font-size:10px;line-height:12px;color:#9ba7c8">${sub}</div></div>`;
+ const sm=(x,n,l)=>`<div class=abs style="left:${x}px;top:76px;width:68px;height:39px;background:#171b20;text-align:center"><div class=t style="left:0;right:0;top:5px;font-size:16px;line-height:19px">${n}</div><div class=t style="left:0;right:0;top:24px;font-size:9px;line-height:11px;color:#9ba7c8">${l}</div></div>`;
+ let x=5,ics='';for(const[n,o]of[['inv_stone_04',st.hs],['spell_shadow_soulgem',st.ss],['inv_misc_gem_bloodstone_02',st.ws],['inv_misc_gem_amethyst_02',{num:14}],['spell_shadow_summonimp',{}]]){ics+=ic(n,x,118,26,o);x+=26}
+ const K=1.5,big=`<div class=ui style="left:${480-110*K}px;top:170px;transform:scale(${K})"><div class=box style="width:220px;height:149px"></div>${tile(5,'SHADOW','805','x1.15',col.sh)}${tile(111.5,'FIRE','747','+106 undead',col.fi)}${sm(5,'7.5%','CRIT')}${sm(76,'8.2%','HIT')}${sm(147,'50','MP5')}${ics}<div class=t style="right:-212px;top:122px;font-size:15px;line-height:18px;color:${G}">+3g 96s</div></div>`;
+ return`<div class=cap style="top:20px;font-size:19px;color:#a99bcb">Slim strip</div>${s.html}<div class=cap style="top:134px;font-size:19px;color:#a99bcb">Big numbers</div>${big}`}};
+// ================= Wrack (same math as Wrack.lua)
+SC.wrack={H:300,T:7.4,f(t){const lead=.7,now=cl(t-lead,0,6),on=t>=lead&&t<lead+6;const D=[['Corruption','spell_shadow_abominationexplosion',-2.6,3,18],['Siphon Life','spell_shadow_requiem',-2.9,3,30]];
+ let tk=[];D.forEach((d,j)=>{let q=Math.ceil((0-d[2])/d[3]+.5);for(;;q++){const m=d[2]+(q-.5)*d[3];if(m>Math.min(6,d[2]+d[4]))break;if(m>0)tk.push([m,j])}});tk.sort((a,b)=>a[0]-b[0]);
+ let sp=[],fr=1.5;const add=to=>{if(to>fr)sp.push([fr,to])};for(const[m]of tk){add(Math.min(m-1.5,6));fr=Math.max(fr,m)}add(6);
+ const safe=sp.some(s=>now>=s[0]&&now<=s[1]);const W=780,H=46,X=m=>(6-m)/6*W;
+ let b=`<div class=abs style="left:88px;top:108px;width:${W+4}px;height:${H+4}px;background:#000"></div><div class=abs style="left:90px;top:110px;width:${W}px;height:${H}px;background:${safe&&on?'#0f7326':'#2b333d'};overflow:hidden">`;
+ if(on||t<lead){b+=`<div class=abs style="left:0;top:0;height:100%;width:${X(now)}px;background:${safe?'#1fe647':'#9e8cf2'}"></div>`;for(const s of sp)b+=`<div class=abs style="left:${X(s[1])}px;top:0;height:100%;width:${X(s[0])-X(s[1])}px;background:#1fe647"></div>`;for(let s=1;s<6;s++)b+=`<div class=abs style="left:${X(s)-3}px;top:0;width:6px;height:100%;background:#fff"></div>`;
+ b+=`<div class=abs style="left:${X(now)-5}px;top:0;width:9px;height:100%;background:#e60d26"></div><div class=t style="left:14px;top:5px;font-size:33px;line-height:36px;text-shadow:3px 3px 0 #000">${(6-now).toFixed(1)}</div>`}
+ b+='</div>';
+ const cap=t<lead?'Channeling <i>Wrack</i>':!on?'Channeling <i>Wrack</i>':safe?'<b>Green: safe to stop</b>':'Purple: <i>keep channeling</i>, a bonus tick is coming';
+ let l='';D.forEach((d,j)=>{const a=since(tk.filter(q=>q[1]==j).map(q=>q[0]),on?now:-1),f=a>=0&&a<.5?1-a/.5:0;const x=250+j*250;l+=`<div class=abs style="left:${x-8}px;top:196px;width:64px;height:64px;border-radius:8px;box-shadow:0 0 ${30*f}px ${8*f}px rgba(141,240,106,${f})"></div>${ic(d[1],x,204,48,{bd:f>0?'#8df06a':'#000'})}<div class=lab style="left:${x+62}px;top:206px;font-size:19px;color:#efe9ff">${d[0]}</div><div class=lab style="left:${x+62}px;top:231px;color:${f>0?'#8df06a':'#a99bcb'}">${f>0?'bonus tick!':'on the target'}</div>`});
+ return`<div class=cap style="top:42px;font-size:27px">${cap}</div>${b}${l}`}};
+// ================= procs
+SC.procs={H:250,T:9,f(t){const k=2,all=[['spell_shadow_twilight',.6,10,'Nightfall'],['spell_shadow_shadowbolt',1.6,12,'Improved Shadow Bolt'],['racial_orc_berserkerstrength',3.0,15,'Blood Fury'],['spell_holy_powerinfusion',4.2,15,'Power Infusion']];
+ const end=8.4,up=t<end?all.filter(a=>t>=a[1]&&(a[3]!='Nightfall'||t<6.6)):[];const tot=up.length*44-4;let h='';
+ up.forEach((a,i)=>{const e=t-a[1],left=a[2]-e,x=-tot/2+i*44,deg=e/a[2]*360,pop=1+.35*(1-ez(e/.3));h+=`<div class=abs style="left:${x}px;top:0;width:40px;height:44px;transform:scale(${pop});transform-origin:20px 20px">${ic(a[0],0,0,40,{bd:'#5b8cff',in:`<div class=abs style="inset:0;background:conic-gradient(rgba(0,0,0,.62) ${deg}deg,transparent ${deg}deg)"></div>`})}<div class=t style="left:-10px;right:-10px;top:42px;text-align:center;font-size:13px;line-height:16px">${Math.ceil(left)}s</div></div>`});
+ let c='Your procs, with their time left';const last=up[up.length-1];if(t<end&&last&&t-last[1]<1.1)c=`<b>${last[3]}</b>`+(last[3]=='Improved Shadow Bolt'?' on your target':'');if(t>=5.9&&t<7.2)c='Shadow Bolt goes out, <b>Nightfall</b> is used up';
+ return`<div class=cap style="top:32px">${c}</div><div class=ui style="left:480px;top:98px;transform:scale(${k})">${h}</div>`}};
+// ================= boss debuffs
+SC.debuffs={H:250,T:9,f(t){const k=2,s=36,g=4;const D=[['spell_shadow_chilltouch','Curse of the Elements'],['spell_shadow_unholystrength','Curse of Recklessness'],['spell_nature_faeriefire','Faerie Fire']];
+ const coe=t>=1.8,cor=t>=3.2;const ffLeft=t<6.8?34-t:40-(t-6.8);
+ const st=[coe?['up','5m']:['miss'],cor?['up','2m']:['miss'],ffLeft<=30?['soon',Math.ceil(ffLeft)]:['up',Math.ceil(ffLeft)]];
+ let h='';st.forEach((q,i)=>{const x=i*(s+g);const n=q[1]!=null?`<div class=t style="left:0;right:0;top:9px;text-align:center;font-size:16px;line-height:18px;color:#ffe08a;text-shadow:1px 1px 0 #000,0 0 3px #000">${q[1]}</div>`:'';const bd=q[0]=='up'?'#33d959':q[0]=='soon'?'#ff991a':'#ff2626';h+=`<div style="opacity:${q[0]=='up'?.6:1};position:absolute;left:0;top:0">${ic(D[i][0],x,0,s,{bd,st:q[0]=='up'?'filter:grayscale(1)':'' })}</div><div class=abs style="left:${x}px;top:0;width:${s}px;height:${s}px">${n}</div>`});
+ const c=t<1.8?'<span style="color:#ff6b6b">Red: missing</span> on the boss':t<3.2?'<b>Curse of the Elements</b> is on':t<4?'<b>Curse of Recklessness</b> is on':t<6.8?'<span style="color:#ffb24d">Orange: 30 seconds or less</span>':'<b>Faerie Fire</b> is back up, whoever cast it';
+ return`<div class=cap style="top:32px">${c}</div><div class=ui style="left:${480-(3*s+2*g)*k/2}px;top:100px;transform:scale(${k})">${h}</div><div class=cap style="top:196px;font-size:17px;color:#a99bcb">Curse of the Elements &nbsp;·&nbsp; Curse of Recklessness &nbsp;·&nbsp; Faerie Fire</div>`}};
+// ================= summon queue
+SC.summon={H:560,T:14,f(t){const N=[['Bramblefoot',1.0,'123'],['Kesslin',2.2,'123 pls'],['Dornak',3.3,'summon?'],['Mirelle',4.3,'123 por favor']];
+ const next=5.6,done=8.2,acc=9.6,r2=11.0;const k=1.2,W=310,ih=26,X0=548,Y0=22;let chat=[],rows='',n=0,wait=0;
+ N.forEach((p,i)=>{if(t>=p[1]){chat.push([p[1],`<span style="color:#ff7f00">[Raid] [${p[0]}]: ${p[2]}</span>`]);chat.push([p[1]+.05,`<span style="color:#9482c9">Lock</span> Forever: ${p[0]} wants a summon (${i+1} in queue).`])}});
+ if(t>=done)chat.push([done,'<span style="color:#ff7f00">[Raid] [Hexmira]: Summoning Bramblefoot</span>']);
+ const vis=N.filter(p=>t>=p[1]);let first=null;
+ vis.forEach((p,i)=>{let s='waiting '+Math.floor(t-p[1]+0)+'s',c='#9ba7c8';if(i==0&&t>=next){if(t<done){s='summoning...';c='#5b8cff'}else if(t<acc){s='pending';c='#facc14'}else{s='accepted';c=G}}else if(i==1&&t>=r2){s='summoning...';c='#5b8cff'}else{wait++;first=first||p[0]}
+ const y=64+i*28,a=ez((t-p[1])/.25),hv=(i==1&&t>=r2-.6);rows+=`<div class=abs style="left:12px;top:${y}px;width:286px;height:26px;background:#191d20;border:1px solid ${hv?'#5b8cff':'#383d42'};opacity:${a}"><div class=t style="left:9px;top:4px;font-size:12px;line-height:16px">${p[0]}</div><div class=t style="right:29px;top:4px;font-size:11px;line-height:16px;color:${c}">${s}</div><div class=abs style="right:3px;top:3px;width:20px;height:18px;border:1px solid #383d42;font-size:12px;line-height:15px;text-align:center">x</div></div>`});
+ if(!vis.length)rows=`<div class=t style="left:0;right:0;top:92px;text-align:center;font-size:12px;line-height:15px;color:#9ba7c8">Nobody in the queue.\nPeople type 123 (or a keyword) in chat.</div>`;
+ const yb=64+280+6,hv=t>=next-.5&&t<next+.6;const btn=(x,y,w,h,l,p,o='')=>`<div class=abs style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;background:${p?'#33383d':'#191d20'};border:1px solid ${p?'#666e75':'#383d42'};text-align:center;font-size:12px;line-height:${h-3}px;text-shadow:1px 1px 0 #000;${o}">${l}</div>`;
+ const win=`<div class=ui style="left:${X0}px;top:${Y0}px;transform:scale(${k})"><div class=box style="width:310px;height:432px"></div><div class=abs style="left:1px;top:1px;width:308px;height:51px;background:#14181a;border-bottom:1px solid #000"></div>${ic('spell_shadow_twilight',12,10,32)}<div class=t style="left:54px;top:7px;font-size:20px;line-height:22px">Summon <span style="color:#5b8cff">Queue</span></div><div class=t style="left:54px;top:31px;font-size:11px;line-height:14px;color:#9ba7c8">${wait} waiting</div>${btn(278,14,24,24,'x')}${rows}${btn(12,yb,286,28,first?'Summon '+first:'Summon next',1,(first?'':'opacity:.4;')+(hv?'border-color:#5b8cff;background:#40454a':''))}${btn(12,yb+34,139,24,'Announce queue')}${btn(159,yb+34,139,24,'Clear')}<div class=t style="left:14px;top:414px;font-size:10px;line-height:13px;color:#9ba7c8">Left: target   Right: summon   Middle: remove</div></div>`;
+ let ch='';const show=chat.slice(-9);show.forEach((l,i)=>{const y=470-(show.length-i)*29;ch+=`<div class=t style="left:44px;top:${y}px;font-size:17.5px;line-height:24px;opacity:${ez((t-l[0])/.2)}">${l[1]}</div>`});
+ const bx=X0+170*k,by=Y0+(yb+14)*k,rx=X0+120*k,ry=Y0+(64+28+13)*k;const[px,py]=at([[0,470,520],[4.6,470,520],[5.4,bx,by],[9.8,bx,by],[10.7,rx,ry],[12.6,rx,ry],[13.8,470,520]],t);
+ return`<div class=abs style="left:28px;top:196px;width:490px;height:292px;background:rgba(5,4,10,.55);border-radius:4px"></div>${ch}<div class=abs style="left:28px;top:44px;width:490px"><div style="position:relative;height:110px">${t<next-.6?'<div class=cap style="text-align:left;font-size:30px;line-height:38px">They type <b>123</b> in chat<br>and land on the list</div>':t<r2-.9?'<div class=cap style="text-align:left;font-size:30px;line-height:38px"><b>One click</b> summons<br>the next in line</div>':'<div class=cap style="text-align:left;font-size:30px;line-height:38px">Or <b>right-click a name</b><br>to summon them</div>'}</div></div>${win}${ptr(px,py,since([next,r2],t))}`}};
+document.fonts.load('20px N').then(()=>{const s=SC[S];let h='';for(let i=A;i<B;i++)h+=`<div class=fr style="width:960px;height:${s.H}px"><div class=bg style="background:url(bg${S=='banner'?S:s.H}.png)"></div>${s.f(i/FPS)}</div>`;document.body.innerHTML=h});
+</script>

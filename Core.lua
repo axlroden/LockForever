@@ -444,8 +444,12 @@ end
 function PL:OnInitialize()
 	if not ns.IS_WARLOCK then
 		self:SetEnabledState(false)
+		-- The game can't load an addon for one class only, so it switches itself off for
+		-- this character (never for the others): from the next login it isn't loaded here.
+		local guid = UnitGUID("player")
+		if C_AddOns and C_AddOns.DisableAddOn and ns.Readable(guid) then pcall(C_AddOns.DisableAddOn, ADDON, guid) end
 		for _, name in ipairs({ "plock", "lockforever" }) do
-			self:RegisterChatCommand(name, function() ns.Print("is a warlock addon, so it stays off on this character.") end)
+			self:RegisterChatCommand(name, function() ns.Print("is a warlock addon. It does nothing on this character, and from your next login it isn't loaded here.") end)
 		end
 		return
 	end

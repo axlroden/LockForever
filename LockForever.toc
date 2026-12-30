@@ -8,6 +8,7 @@
 ## OptionalDeps: NaowhForever, NaowhForever_QoL
 ## X-Category: Class
 ## X-License: MIT
+## X-Curse-Project-ID: 1920445
 
 embeds.xml
 UI.lua

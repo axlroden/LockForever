@@ -2,7 +2,8 @@
 
 A highly opinionated warlock addon for **WoW Forever**: a panel with your stones, shards, demons
 and stats, a click-to-summon queue, soulstone announcements, a proc bar, a Wrack bar and boss
-debuffs, all with profiles. On other classes it does nothing.
+debuffs, all with profiles. It only loads on warlocks: on any other class it switches itself off for
+that character.
 
 **Opinionated** means it's built around how I play my warlock: what it shows, what it leaves out and
 how it looks are my own choices. A lot can be switched off, moved or resized, but it isn't trying to
