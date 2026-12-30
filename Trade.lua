@@ -1,4 +1,4 @@
--- Pytte Lock - trade: a "Give Healthstone" button under the trade window that
+-- Lock Forever - trade: a "Give Healthstone" button under the trade window that
 -- puts your best healthstone into the first free trade slot. You still press
 -- Trade yourself.
 local _, ns = ...

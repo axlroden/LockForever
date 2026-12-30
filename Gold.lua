@@ -1,4 +1,4 @@
--- Pytte Lock - gold this session, like ElvUI's gold text: what you earned and
+-- Lock Forever - gold this session, like ElvUI's gold text: what you earned and
 -- spent since you logged in. Kept over /reload (saved per character), started
 -- over on a fresh login or with shift-click / "/plock gold reset".
 local _, ns = ...
@@ -63,7 +63,7 @@ function ns.GoldSession()
 	if s then return s.earned, s.spent, s.last, s.since end
 end
 
--- Stats panel value: "+12g 30s" green, "-3g" red.
+-- Panel value: "+12g 30s" green, "-3g" red.
 function ns.GoldText()
 	local earned, spent = ns.GoldSession()
 	if not earned then return "" end

@@ -1,4 +1,4 @@
--- Pytte Lock - Wrack bar: a bar of its own while you channel Wrack that
+-- Lock Forever - Wrack bar: a bar shown while you channel Wrack that
 -- answers one question: can I stop channeling now without losing a DoT tick?
 --
 -- Wrack (Forever, 1316697): a 6 sec channel, a tick every 1 sec. While it
@@ -10,20 +10,22 @@
 -- from your own cast of it (UNIT_SPELLCAST_SUCCEEDED, readable for the
 -- player). When an aura can be read (out of combat) its real start and
 -- length replace the guess, and a DoT that's gone is dropped. In combat a
--- resisted or dispelled DoT can't be seen, so its ticks still show.
+-- resisted or dispelled DoT can't be seen, so its ticks still show. Enemies
+-- are told apart in combat by their nameplate, so each keeps its own DoTs when
+-- you switch between them.
 --
--- The bar runs left to right over the channel, each bonus tick a colored line
--- with its letter (C, A, S), Wrack's own ticks faint lines. It turns green and
--- says SAFE TO STOP while no bonus tick lands within the time your next cast
+-- The bar drains from right to left like the cast bar under it: a purple fill
+-- with the seconds left on it, white lines for Wrack's own ticks, a red line
+-- for now, and green blocks where stopping is safe. While it is safe the whole
+-- bar is green. Safe = no bonus tick lands within the time your next cast
 -- takes ("wrack.gap", 1.5 sec = a global cooldown), so you can cast it and
 -- Wrack again without missing one; after the last bonus tick that's the rest
--- of the channel. Otherwise it says HOLD and how long until the next bonus
--- tick. On the right: how many bonus ticks are still coming.
+-- of the channel.
 --
--- It sits just above your cast bar, as wide as it: EllesmereUI's (Resource
--- Bars cast bar, or its unit frames' player cast bar) or Blizzard's, whichever
--- is in use when Wrack starts. EllesmereUI marks Wrack's own ticks on its cast
--- bar already; this bar adds the DoT side. Dragging it gives it its own spot.
+-- It takes the place of your cast bar while you channel Wrack: drawn over the bar
+-- itself, as big as it, on EllesmereUI's (Resource Bars cast bar, or its unit
+-- frames' player cast bar) or Blizzard's, whichever is in use when Wrack starts.
+-- The cast bar's own icon and frame stay. Or it's a bar of its own somewhere else.
 local _, ns = ...
 local UI = ns.UI
 local M = ns.Module("Wrack")
@@ -35,11 +37,11 @@ local floor, max, min, format = math.floor, math.max, math.min, string.format
 -- DoTs Wrack speeds up. period = seconds between usual ticks; dur = length
 -- by rank (ForeverDB 1.60.1), first entry the fallback for unknown ranks.
 local DOTS = {
-	{ key = "corruption", id = 172, letter = "C", period = 3, color = { 1.00, 0.55, 0.20 },
+	{ key = "corruption", id = 172, period = 3,
 		dur = { [172] = 12, [6222] = 15 }, default = 18 },
-	{ key = "agony", id = 980, letter = "A", period = 2, color = { 0.95, 0.85, 0.30 },
+	{ key = "agony", id = 980, period = 2,
 		dur = {}, default = 24 },
-	{ key = "siphon", id = 18265, letter = "S", period = 3, color = { 0.45, 0.90, 0.45 },
+	{ key = "siphon", id = 18265, period = 3,
 		dur = {}, default = 30 },
 }
 M.DOTS = DOTS
@@ -57,15 +59,38 @@ end
 --  DOT TIMING
 --==========================================================================
 
--- [target key] = { [dot key] = { t0 = applied, dur = length, period = tick } }
--- The key is the target's GUID while the game lets us read it, else "target"
--- (then forgotten on a target change, as we can't tell mobs apart).
+-- [enemy key] = { [dot key] = { t0 = applied, dur = length, period = tick } }
+-- One enemy's set stands under every key we know it by: its GUID (readable out of
+-- combat), its nameplate ("nameplate7", readable in combat too, the enemy's for as
+-- long as its nameplate is up) and "target" while it is your target. An enemy
+-- without a nameplate is forgotten in combat once you target another.
 local tracked = {}
+local casting = {}   -- [spell id] = the set of the enemy that cast is on its way to
 
-local function TargetKey()
-	local ok, guid = pcall(UnitGUID, "target")
+local function GuidOf(unit)
+	local ok, guid = pcall(UnitGUID, unit)
 	if ok and ns.Readable(guid) then return guid end
-	return "target"
+end
+
+local function TargetPlate()
+	if not (C_NamePlate and C_NamePlate.GetNamePlateForUnit) then return nil end
+	local ok, plate = pcall(C_NamePlate.GetNamePlateForUnit, "target")
+	if not ok or not ns.Readable(plate) then return nil end
+	local unit = plate.namePlateUnitToken or plate.unitToken
+	if ns.Readable(unit) then return unit end
+end
+
+-- Your target's set, put under all its keys. create = make one if there is none.
+local function TargetSet(create)
+	if not UnitExists("target") then return nil end
+	local guid, plate = GuidOf("target"), TargetPlate()
+	local set = guid and tracked[guid] or plate and tracked[plate] or tracked.target or create and {} or nil
+	if set then
+		tracked.target = set
+		if guid then tracked[guid] = set end
+		if plate then tracked[plate] = set end
+	end
+	return set
 end
 
 -- The aura's real timing when it can be read. Returns false when it's
@@ -101,8 +126,10 @@ local function Refine(set)
 end
 
 local function Prune(now)
+	local keep = {}
+	for _, set in pairs(casting) do keep[set] = true end
 	for k, set in pairs(tracked) do
-		local any = false
+		local any = keep[set] or false
 		for key, e in pairs(set) do
 			if now > e.t0 + e.dur then set[key] = nil else any = true end
 		end
@@ -113,11 +140,12 @@ end
 local function Record(spellID)
 	local name = ns.SpellName(spellID)
 	local d = name and byName[name]
-	if not d or not UnitExists("target") then return end
+	if not d then return end
+	local set = casting[spellID] or TargetSet(true)
+	casting[spellID] = nil
+	if not set then return end
 	local base = d.dur[spellID] or d.default
-	local key = TargetKey()
-	tracked[key] = tracked[key] or {}
-	tracked[key][d.key] = { t0 = GetTime(), dur = base, base = base, period = d.period }
+	set[d.key] = { t0 = GetTime(), dur = base, base = base, period = d.period }
 end
 
 --==========================================================================
@@ -149,158 +177,144 @@ end
 -- Whether stopping at `now` loses no bonus tick: none of the DoTs that count
 -- lands within `need` seconds (a cast that long, then Wrack again), counting
 -- only ticks before the channel ends. Not while Wrack's own GCD runs (you
--- can't cast yet). Returns safe, seconds to the next counted bonus tick (nil
--- when none is left), and how many bonus ticks are still coming.
-local function SafeAt(ticks, now, need, counts, cs)
-	local nextIn, left = nil, 0
+-- can't cast yet). As spans { from, to } over the channel cs..ce.
+local function SafeSpans(ticks, need, counts, cs, ce)
+	local spans, from = {}, cs + GCD
+	local function Add(to)
+		if to > from then spans[#spans + 1] = { from, to } end
+	end
 	for _, tk in ipairs(ticks) do
-		if tk.t > now then
-			left = left + 1
-			if not nextIn and counts[tk.dot.key] ~= false then nextIn = tk.t - now end
+		if counts[tk.dot.key] ~= false then
+			Add(min(tk.t - need, ce))
+			from = max(from, tk.t)
 		end
 	end
-	if now < cs + GCD then return false, nextIn, left end
-	return nextIn == nil or nextIn >= need, nextIn, left
+	Add(ce)
+	return spans
 end
-M.BonusTicks, M.SafeAt = BonusTicks, SafeAt
+
+local function SafeAt(spans, now)
+	for _, s in ipairs(spans) do
+		if now >= s[1] and now <= s[2] then return true end
+	end
+	return false
+end
+M.BonusTicks, M.SafeSpans, M.SafeAt = BonusTicks, SafeSpans, SafeAt
 
 --==========================================================================
 --  THE BAR
 --==========================================================================
 
-local frame, bar, spark, leftText, rightText, endShade, safeTint
-local pool, used = {}, 0
-local chan               -- { cs, ce, full, ticks, test }
+local PURPLE = { 0.62, 0.55, 0.95 }
+local GREEN, GREEN_DIM = { 0.12, 0.90, 0.28 }, { 0.06, 0.45, 0.15 }   -- the time left, the time gone
+local GREY = { 0.17, 0.20, 0.24 }
 
-local function Tex(layer, sub)
+local frame, bar, fill, back, nowLine, timeText
+local pool, used = {}, 0
+local chan               -- { cs, ce, full, set, spans, test }
+
+local function Tex(sub, c)
 	used = used + 1
 	local t = pool[used]
 	if not t then
-		t = bar:CreateTexture(nil, layer, nil, sub)
+		t = bar:CreateTexture(nil, "ARTWORK")
 		pool[used] = t
 	end
-	t:SetDrawLayer(layer, sub)
+	t:SetDrawLayer("ARTWORK", sub)
+	t:SetColorTexture(c[1], c[2], c[3], 1)
 	t:ClearAllPoints()
 	t:Show()
 	return t
 end
 
-local labels, labelsUsed = {}, 0
-local function Label()
-	labelsUsed = labelsUsed + 1
-	local fs = labels[labelsUsed]
-	if not fs then
-		fs = UI.Text(bar, 9, nil, true, "CENTER")
-		labels[labelsUsed] = fs
-	end
-	fs:ClearAllPoints()
-	fs:Show()
-	return fs
-end
-
+-- Where a moment is on the bar: the channel's end is the left edge.
 local function X(t)
-	return (t - chan.cs) / chan.full * bar:GetWidth()
+	local w = bar:GetWidth()
+	return min(w, max(0, (chan.ce - t) / chan.full * w))
 end
 
--- Lays out the ticks for the current channel (on start and pushback).
+-- Lays out the green blocks and Wrack's ticks (on start and pushback).
 local function Layout()
 	for i = 1, used do pool[i]:Hide() end
-	for i = 1, labelsUsed do labels[i]:Hide() end
-	used, labelsUsed = 0, 0
-	if not chan then endShade:Hide(); return end
+	used = 0
+	if not chan then return end
 	local h = bar:GetHeight()
+	for _, s in ipairs(chan.spans) do
+		local t = Tex(1, GREEN)
+		t:SetPoint("TOPLEFT", X(s[2]), 0)
+		t:SetSize(max(1, X(s[1]) - X(s[2])), h)
+	end
 	-- Wrack's own ticks, every second.
-	for s = 1, floor(chan.full - 0.01) do
-		local t = Tex("ARTWORK", 0)
-		t:SetColorTexture(1, 1, 1, 0.25)
-		t:SetPoint("TOPLEFT", X(chan.cs + s) - 0.5, 0)
-		t:SetSize(1, h)
+	for s = 1, floor(chan.ce - chan.cs - 0.01) do
+		local t = Tex(2, { 1, 1, 1 })
+		t:SetPoint("TOPLEFT", X(chan.cs + s) - 1, 0)
+		t:SetSize(2, h)
 	end
-	if ns.Get("wrack.showTicks") then
-		for _, tk in ipairs(chan.ticks) do
-			local c = tk.dot.color
-			local t = Tex("ARTWORK", 2)
-			t:SetColorTexture(c[1], c[2], c[3], 1)
-			t:SetPoint("TOPLEFT", X(tk.t) - 1, 0)
-			t:SetSize(2, h)
-			tk.tex = t
-			local fs = Label()
-			fs:SetText(tk.dot.letter)
-			fs:SetTextColor(c[1], c[2], c[3], 1)
-			fs:SetPoint("BOTTOM", bar, "TOPLEFT", X(tk.t), 1)
-			tk.label = fs
-		end
-	end
-	-- Past a pushed-back end: dark.
-	endShade:SetShown(chan.ce < chan.cs + chan.full - 0.01)
-	endShade:ClearAllPoints()
-	endShade:SetPoint("TOPLEFT", X(chan.ce), 0)
-	endShade:SetPoint("BOTTOMRIGHT")
 end
 
 local function Compute()
-	local set = chan.set
-	chan.ticks = BonusTicks(set, chan.cs, chan.ce)
+	chan.spans = SafeSpans(BonusTicks(chan.set, chan.cs, chan.ce), ns.Get("wrack.gap") or GCD,
+		ns.Get("wrack.gapDots") or {}, chan.cs, chan.ce)
 	Layout()
+end
+
+local function Colour(safe)
+	local f, b = safe and GREEN or PURPLE, safe and GREEN_DIM or GREY
+	fill:SetColorTexture(f[1], f[2], f[3], 1)
+	back:SetColorTexture(b[1], b[2], b[3], 0.9)
 end
 
 local function OnUpdate()
 	if not chan then return end
 	local now = GetTime()
-	if now >= chan.ce then
-		if chan.test then M.Stop() return end
-	end
-	local w = bar:GetWidth()
-	spark:ClearAllPoints()
-	spark:SetPoint("CENTER", bar, "LEFT", min(w, max(0, X(now))), 0)
-	for _, tk in ipairs(chan.ticks) do
-		if tk.t <= now then
-			if tk.tex then tk.tex:SetAlpha(0.35) end
-			if tk.label then tk.label:SetAlpha(0.35) end
-		end
-	end
-	local safe, nextIn, left = SafeAt(chan.ticks, now, ns.Get("wrack.gap") or GCD, ns.Get("wrack.gapDots") or {}, chan.cs)
-	safeTint:SetShown(safe)
-	if #chan.ticks == 0 then
-		leftText:SetText("no DoTs on the target")
-	elseif safe then
-		leftText:SetText("|cff59f0dcSAFE TO STOP|r")
-	elseif nextIn then
-		leftText:SetText(format("HOLD %.1f", nextIn))
-	else
-		leftText:SetText("HOLD")
-	end
-	rightText:SetText(ns.Get("wrack.showCount") and #chan.ticks > 0 and format("%d left", left) or "")
+	if now >= chan.ce and chan.test then M.Stop() return end
+	local x = X(now)
+	fill:SetWidth(max(0.01, x))
+	nowLine:ClearAllPoints()
+	nowLine:SetPoint("CENTER", bar, "LEFT", x, 0)
+	Colour(SafeAt(chan.spans, now))
+	timeText:SetText(format("%.1f", max(0, chan.ce - now)))
 end
 
--- The cast bar in use: EllesmereUI's Resource Bars one, EllesmereUI's player
--- unit frame one, else Blizzard's (not when EllesmereUI has taken it away).
+-- The cast bar in use, the part that fills: EllesmereUI's Resource Bars one,
+-- EllesmereUI's player unit frame one, else Blizzard's (EllesmereUI hides that one
+-- by giving it a hidden parent).
 local function CastBar()
+	local function Set(f) return f and f.IsVisible and (f:GetWidth() or 0) > 1 end
 	local erb = _G.ERB_CastBarFrame
-	if erb and erb.IsVisible and erb:IsVisible() and (erb:GetWidth() or 0) > 1 then return erb end
+	local fill = Set(erb) and (Set(_G.ERB_CastBar) and _G.ERB_CastBar or erb)
+	if fill and erb:IsVisible() then return fill end
 	local uf = _G.EllesmereUIUnitFrames_Player
 	local cb = uf and uf.Castbar
-	if cb and cb.IsVisible and cb:IsVisible() and (cb:GetWidth() or 0) > 1 then return cb end
+	if Set(cb) and cb:IsVisible() then return cb end
 	local bz = _G.PlayerCastingBarFrame or _G.CastingBarFrame
-	if bz and bz.IsVisible and bz:IsVisible() and (bz:GetWidth() or 0) > 1 and bz:GetParent() == UIParent then return bz end
+	if Set(bz) and bz:IsVisible() then return bz end
 	-- Not casting right now: the one that's set up, shown or not.
-	if erb and (erb:GetWidth() or 0) > 1 then return erb end
-	if cb and (cb:GetWidth() or 0) > 1 then return cb end
+	if fill then return fill end
+	if Set(cb) then return cb end
+	local parent = Set(bz) and bz:GetParent()
+	if parent and parent:IsVisible() then return bz end
 end
 M.CastBar = CastBar
 
 local function Place()
-	local cb = ns.Get("wrack.attach") and CastBar()
+	local cb = ns.Get("wrack.inBar") and CastBar()
+	local h = ns.Get("wrack.height") or 14
 	frame:ClearAllPoints()
 	if cb then
 		local k = cb:GetEffectiveScale() / frame:GetEffectiveScale()
-		frame:SetWidth(cb:GetWidth() * k)
-		-- Room above the cast bar for the bonus-tick letters.
-		frame:SetPoint("BOTTOM", cb, "TOP", 0, 14 / k)
+		h = cb:GetHeight() * k
+		frame:SetFrameStrata(cb:GetFrameStrata() or "MEDIUM")
+		frame:SetFrameLevel(200)   -- over the cast bar's own fill, texts and tick marks
+		frame:SetSize(cb:GetWidth() * k, h)
+		frame:SetAllPoints(cb)
 	else
-		frame:SetWidth(ns.Get("wrack.width") or 260)
+		frame:SetFrameStrata("MEDIUM")
+		frame:SetSize(ns.Get("wrack.width") or 260, h)
 		frame:Place()
 	end
+	nowLine:SetSize(3, max(1, h - 2))
+	frame:EnableMouse(not ns.Get("wrack.inBar"))   -- in the cast bar there's nothing to drag
 end
 
 local function Show(on)
@@ -309,7 +323,7 @@ local function Show(on)
 	frame:SetScript("OnUpdate", on and chan and OnUpdate or nil)
 end
 
--- Unlocked: show an empty bar so it can be placed.
+-- Unlocked: show an empty bar so it can be placed (on its own spot only).
 local function Known()
 	if IsPlayerSpell then return IsPlayerSpell(WRACK) end
 	if C_SpellBook and C_SpellBook.IsSpellKnown then return C_SpellBook.IsSpellKnown(WRACK) end
@@ -318,12 +332,14 @@ end
 
 local function Idle()
 	if chan then return end
-	Show(ns.Get("wrack.enabled") and ns.Get("unlocked") and Known() and true or false)
+	Show(ns.Get("wrack.enabled") and ns.Get("unlocked") and not ns.Get("wrack.inBar") and Known() and true or false)
 	if frame:IsShown() then
-		leftText:SetText("Wrack bar")
-		rightText:SetText("")
+		timeText:SetText("")
+		fill:SetWidth(0.01)
+		Colour(false)
 		Layout()
 	end
+	nowLine:SetShown(false)
 end
 
 function M.Start(cs, ce, set, test)
@@ -333,13 +349,13 @@ function M.Start(cs, ce, set, test)
 	-- The cast bar shows on the same event: place again once it has.
 	C_Timer.After(0, function() if chan then Place(); Layout() end end)
 	Compute()
+	nowLine:Show()
 	Show(true)
 	OnUpdate()
 end
 
 function M.Stop()
 	chan = nil
-	safeTint:Hide()
 	Layout()
 	frame:SetScript("OnUpdate", nil)
 	Idle()
@@ -372,12 +388,24 @@ ns.On("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spellID)
 	Record(spellID)
 end)
 
+-- A DoT goes to the enemy targeted when its cast starts, not when it ends.
+ns.On("UNIT_SPELLCAST_SENT", function(unit, _, _, spellID)
+	if unit ~= "player" or not ns.Readable(spellID) then return end
+	local name = ns.SpellName(spellID)
+	if name and byName[name] then casting[spellID] = TargetSet(true) end
+end)
+local function Dropped(unit, _, spellID)
+	if unit == "player" and ns.Readable(spellID) then casting[spellID] = nil end
+end
+ns.On("UNIT_SPELLCAST_FAILED", Dropped)
+ns.On("UNIT_SPELLCAST_INTERRUPTED", Dropped)
+
 ns.On("UNIT_SPELLCAST_CHANNEL_START", function(unit, _, spellID)
 	if unit ~= "player" or not ns.Readable(spellID) or spellID ~= WRACK then return end
 	local cs, ce = ChannelTimes()
 	if not cs then cs = GetTime(); ce = cs + 6 end
 	Prune(GetTime())
-	local set = tracked[TargetKey()]
+	local set = TargetSet()
 	Refine(set)
 	M.Start(cs, ce, set)
 end)
@@ -398,9 +426,18 @@ end)
 ns.On("PLAYER_TARGET_CHANGED", function()
 	tracked.target = nil
 	Prune(GetTime())
-	if not InCombatLockdown() then Refine(tracked[TargetKey()]) end
+	local set = TargetSet()
+	if not InCombatLockdown() then Refine(set) end
 end)
-ns.On("PLAYER_REGEN_ENABLED", function() Refine(tracked[TargetKey()]) end)
+-- Nameplates come and go, and the next enemy gets a used one's name.
+ns.On("NAME_PLATE_UNIT_ADDED", function(unit)
+	if not ns.Readable(unit) then return end
+	local guid = GuidOf(unit)
+	tracked[unit] = guid and tracked[guid] or nil
+	if unit == TargetPlate() then TargetSet() end
+end)
+ns.On("NAME_PLATE_UNIT_REMOVED", function(unit) if ns.Readable(unit) then tracked[unit] = nil end end)
+ns.On("PLAYER_REGEN_ENABLED", function() Refine(TargetSet()) end)
 ns.On("SPELLS_CHANGED", MapNames)
 
 --==========================================================================
@@ -410,38 +447,34 @@ function M:Init()
 	frame:SetFrameStrata("MEDIUM")
 	frame:Hide()
 	UI.Movable(frame, function() return ns.Get("wrack.pos") end,
-		function(p) ns.db.profile.wrack.pos = p; ns.db.profile.wrack.attach = false end,
+		function(p) ns.db.profile.wrack.pos = p; ns.db.profile.wrack.inBar = false end,
 		function(f) f:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 250) end,
 		function() return ns.Get("unlocked") end)
-	frame:EnableMouse(true)
+	UI.Mover(frame, "Wrack bar", function() return frame:IsShown() end)
 
 	bar = CreateFrame("Frame", nil, frame)
 	bar:SetPoint("TOPLEFT", 1, -1)
 	bar:SetPoint("BOTTOMRIGHT", -1, 1)
-	safeTint = bar:CreateTexture(nil, "BORDER", nil, 0)
-	safeTint:SetAllPoints()
-	safeTint:SetColorTexture(0.10, 0.75, 0.45, 0.45)
-	safeTint:Hide()
-	endShade = bar:CreateTexture(nil, "ARTWORK", nil, 5)
-	endShade:SetColorTexture(0, 0, 0, 0.6)
-	spark = bar:CreateTexture(nil, "OVERLAY", nil, 7)
-	spark:SetColorTexture(1, 1, 1, 0.9)
-	-- Texts inside the bar, so nothing hangs over the cast bar under it.
+	back = bar:CreateTexture(nil, "BACKGROUND")
+	back:SetAllPoints()
+	fill = bar:CreateTexture(nil, "BORDER")
+	fill:SetPoint("TOPLEFT")
+	fill:SetPoint("BOTTOMLEFT")
+	nowLine = bar:CreateTexture(nil, "OVERLAY")
+	nowLine:SetColorTexture(0.90, 0.05, 0.15, 1)
+	-- The text over the lines, inside the bar.
 	local top = CreateFrame("Frame", nil, frame)
 	top:SetAllPoints()
 	top:SetFrameLevel(bar:GetFrameLevel() + 3)
-	leftText = UI.Text(top, 10, "fg", true, "LEFT")
-	leftText:SetPoint("LEFT", frame, "LEFT", 4, 0)
-	rightText = UI.Text(top, 10, "fg", true, "RIGHT")
-	rightText:SetPoint("RIGHT", frame, "RIGHT", -4, 0)
+	timeText = UI.Text(top, 11, nil, true, "LEFT")
+	timeText:SetTextColor(1, 1, 1, 1)
+	timeText:SetPoint("LEFT", frame, "LEFT", 4, 0)
 	MapNames()
 end
 
 function M:Apply()
 	if not frame then return end
 	frame:SetScale(ns.Get("scale"))
-	frame:SetHeight(ns.Get("wrack.height") or 14)
-	spark:SetSize(2, (ns.Get("wrack.height") or 14) + 4)
 	Place()
 	if not ns.Get("wrack.enabled") and chan then chan = nil; frame:SetScript("OnUpdate", nil) end
 	if chan then Compute() else Idle() end

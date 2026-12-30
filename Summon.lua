@@ -1,4 +1,4 @@
--- Pytte Lock - summon queue. People type a keyword ("123") in chat; each row
+-- Lock Forever - summon queue. People type a keyword ("123") in chat; each row
 -- is a secure button: left-click targets them, right-click casts Ritual of
 -- Summoning on them, middle-click (or x) removes them. Secure buttons can't be
 -- re-pointed or shown/hidden in combat, so the list is rebuilt after combat.
@@ -18,9 +18,21 @@ local lastClicked         -- entry right-clicked most recently (summon target)
 local clickedAt = 0       -- GetTime() of that click: a click only names the cast that follows it
 local CLICK_FRESH = 3     -- seconds a click stays the answer to "who is this cast for"
 local casts = {}          -- castGUID -> entry: who a Ritual was for, decided when it started
+local STUCK = 2           -- a click without a cast by then: whoever it was for is waiting again
 local lastCast            -- the entry of the Ritual started last (when castGUIDs are hidden)
 
 local function RitualName() return ns.SpellName(RITUAL_ID) or "Ritual of Summoning" end
+
+-- Makes a secure button's click (suffix "2" = right button, "" = any) summon
+-- someone. The Ritual has no unit of its own: the game summons whoever you have
+-- targeted and ignores a unit given to the cast. So the click targets them, then
+-- casts. The target is cleared first: if they can't be targeted, nobody is summoned
+-- instead of whoever you had targeted.
+function ns.BindSummon(button, suffix, unit, name)
+	button:SetAttribute("type" .. suffix, "macro")
+	button:SetAttribute("macrotext" .. suffix, "/cleartarget\n/target " .. (unit and "[@" .. unit .. "]" or name)
+		.. "\n/cast " .. RitualName())
+end
 
 local function Find(key)
 	for i, e in ipairs(queue) do if e.key == key then return e, i end end
@@ -75,12 +87,10 @@ local function Refresh()
 				local unit = ns.UnitFor(e.sender)
 				if unit then
 					row:SetAttribute("type1", "target"); row:SetAttribute("unit1", unit)
-					row:SetAttribute("type2", "spell"); row:SetAttribute("spell2", RitualName()); row:SetAttribute("unit2", unit)
 				else
 					row:SetAttribute("type1", "macro"); row:SetAttribute("macrotext1", "/target " .. e.name)
-					row:SetAttribute("type2", "macro")
-					row:SetAttribute("macrotext2", "/target " .. e.name .. "\n/cast " .. RitualName())
 				end
+				ns.BindSummon(row, "2", unit, e.name)
 				row.entry = e
 			end
 		end
@@ -112,9 +122,7 @@ local function Refresh()
 		local first
 		for _, e in ipairs(queue) do if e.status == "waiting" then first = e break end end
 		local unit = first and ns.UnitFor(first.sender)
-		nextBtn:SetAttribute("type", unit and "spell" or nil)
-		nextBtn:SetAttribute("spell", RitualName())
-		nextBtn:SetAttribute("unit", unit)
+		if unit then ns.BindSummon(nextBtn, "", unit) else nextBtn:SetAttribute("type", nil) end
 		nextBtn.entry = first
 		nextBtn:SetText(first and ("Summon " .. first.name) or "Summon next")
 		nextBtn:SetDisabled(not unit)
@@ -130,7 +138,12 @@ end
 function M.Add(sender)
 	local name = ns.FullName(sender) or ns.DisplayName(sender)
 	local key = ns.NameKey(name)
-	if Find(key) then return end
+	local e = Find(key)
+	if e then
+		-- Asked again after a summon (declined, missed it): back in line.
+		if e.status == "summoned" then e.status, e.since = "waiting", GetTime(); Changed() end
+		return
+	end
 	queue[#queue + 1] = { key = key, name = name, sender = sender, since = GetTime(), status = "waiting" }
 	ns.Print(format("%s wants a summon (%d in queue).", name, #queue))
 	if ns.Get("summon.autoOpen") and frame and not frame:IsShown() and not InCombatLockdown() then frame:Show() end
@@ -149,6 +162,11 @@ local function OnChat(channel)
 	return function(text, sender)
 		if not ns.Get("summon.enabled") or not ns.Get("summon.listen")[channel] then return end
 		if not ns.Readable(text, sender) then return end
+		-- Not you (nobody summons themself), and not a queue announcement of any
+		-- warlock with Lock Forever: those name the keyword too.
+		local who = ns.FullName(sender)
+		if who and who == ns.UnitFullName("player") then return end
+		if text:find("^Summons available %- type ") or text:find("^Summon queue %(%d+%): ") then return end
 		local kind = Classify(text)
 		if not kind then return end
 		if ns.Get("summon.groupOnly") and not ns.UnitFor(sender) then return end
@@ -167,8 +185,8 @@ local function IsRitual(spellID)
 end
 
 -- Who a Ritual is for, decided the moment it starts: the cast's own target
--- (what the game says it is casting on), else a row or menu click just before
--- it, else your target right then. Your target when the cast ends doesn't
+-- (what the game says it is casting on, else your target right then), else a
+-- row or menu click just before it. Your target when the cast ends doesn't
 -- count: by then you may be on the next one.
 local function WhoFor(sentTarget)
 	local name = ns.Readable(sentTarget) and sentTarget ~= "" and sentTarget or nil
@@ -181,7 +199,7 @@ end
 
 ns.On("UNIT_SPELLCAST_SENT", function(unit, target, castGUID, spellID)
 	if unit ~= "player" or not IsRitual(spellID) then return end
-	local e = WhoFor(target)
+	local e = WhoFor(ns.Readable(target) and target ~= "" and target or ns.UnitFullName("target"))
 	lastClicked, lastCast = nil, e
 	if e and ns.Readable(castGUID) then casts[castGUID] = e end
 end)
@@ -215,9 +233,21 @@ end)
 ns.On("PLAYER_REGEN_ENABLED", function() if dirty then Refresh() end end)
 ns.On("GROUP_ROSTER_UPDATE", function() if frame and frame:IsShown() then Changed() end end)
 
+-- Whether you're casting or channeling (hidden counts as casting).
+local function Casting()
+	for _, fn in ipairs({ UnitCastingInfo, UnitChannelInfo }) do
+		local name = fn("player")
+		if type(name) ~= "nil" then return true end
+	end
+	return false
+end
+
 -- Drops summoned entries after the configured time.
 local function Tick()
 	local now, keep = GetTime(), ns.Get("summon.doneAfter")
+	if now - clickedAt > STUCK and not Casting() then
+		for _, e in ipairs(queue) do if e.status == "summoning" then e.status = "waiting" end end
+	end
 	if not InCombatLockdown() then
 		for i = #queue, 1, -1 do
 			local e = queue[i]
@@ -260,13 +290,14 @@ function M.AnnounceQueue()
 end
 
 function M:Init()
-	frame = UI.Window("PytteLockSummon", WIDTH, UI.HEADER + UI.PAD + MAX_ROWS * (ROW_H + 2) + 34 + 34 + UI.FOOTER + 6, {
+	frame = UI.Window("LockForeverSummon", WIDTH, UI.HEADER + UI.PAD + MAX_ROWS * (ROW_H + 2) + 34 + 34 + UI.FOOTER + 6, {
 		title = { "Summon", "Queue" }, icon = "Interface\\Icons\\Spell_Shadow_Twilight",
 		getPos = function() return ns.Get("summon.pos") end, setPos = function(p) ns.db.profile.summon.pos = p end,
 		place = function(f) f:SetPoint("LEFT", UIParent, "LEFT", 220, 60) end,
 		unlocked = function() return true end, combatLocked = true,
 		onCog = function() ns.OpenOptions("Summons") end,
 	})
+	frame.secureKids = true   -- the rows: no moving in combat
 	frame.footLeft:SetText("Left: target   Right: summon   Middle: remove")
 	frame.empty = UI.Text(frame, 12, "muted", false, "CENTER")
 	frame.empty:SetPoint("TOP", 0, -UI.HEADER - 40)

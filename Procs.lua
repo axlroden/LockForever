@@ -1,4 +1,4 @@
--- Pytte Lock - proc bar: trinket, enchant, set and talent procs that matter to a
+-- Lock Forever - proc bar: trinket, enchant, set and talent procs that matter to a
 -- warlock show as icons with a timer, just above the Cooldown Manager
 -- (Blizzard's or EllesmereUI's), or anywhere you drag them.
 --
@@ -10,6 +10,8 @@
 -- button only while its aura is up and drives the icon, swipe, countdown and stacks
 -- itself. Engine buttons may only be touched inside their initializer, so all the
 -- styling happens there and the container is rebuilt when settings change.
+-- Debuffs of yours on the target (Shadow Vulnerability) come from a second
+-- container on that unit, with a spot of its own at the left of the row.
 --
 -- The dimmed preview (/plock procs, unlocked frames) uses our own icons, and so does
 -- a client without the container (it falls back to scanning auras by id and name).
@@ -22,9 +24,8 @@ local issecret = ns.issecret
 M.PROCS = ns.PROC_DATA or {}
 ns.PROC_DEFS = M.PROCS
 
-local GAP = 4
 local holder, icons, ticker
-local live, container, containerSig, engine -- engine: nil = untried, false = not on this client
+local live, container, targetContainer, containerSig, engine -- engine: nil = untried, false = not on this client
 local pendingBuild
 local seen, known = {}, {}  -- fallback timers: key -> first seen / { start, duration }
 local preview = false        -- /plock procs
@@ -101,11 +102,12 @@ local function Tracked()
 end
 M.Tracked = Tracked
 
--- Every buff spell id we track, as the engine's include map, plus a signature.
-local function IncludeMap()
+-- Every spell id we track on you (or, with onTarget, on your target), as the
+-- engine's include map, plus how many and a signature.
+local function IncludeMap(onTarget)
 	local map, ids = {}, {}
 	for _, def in ipairs(Tracked()) do
-		for _, id in ipairs(def.ids or {}) do
+		for _, id in ipairs((def.target or false) == (onTarget or false) and def.ids or {}) do
 			if not map[id] then map[id] = true; ids[#ids + 1] = id end
 		end
 	end
@@ -136,7 +138,7 @@ end
 
 -- Runs once per engine button, in its creation window: the only moment our code may
 -- touch it. Everything the icon needs is built and bound here.
-local function InitButton(button, size)
+local function InitButton(button, size, color)
 	button:SetSize(size, size)
 	if button.SetMouseClickEnabled then pcall(button.SetMouseClickEnabled, button, false) end
 	local tex = button:CreateTexture(nil, "ARTWORK")
@@ -154,7 +156,7 @@ local function InitButton(button, size)
 	top:SetFrameLevel(cd:GetFrameLevel() + 2)
 	top:EnableMouse(false)
 	local border = UI.Border(top, "OVERLAY")
-	local c = UI.Theme().accent
+	local c = color or UI.Theme().accent
 	border:SetColor(c.r, c.g, c.b, 1)
 	-- Fonts are set before the engine is handed the strings (an unfonted string errors).
 	local time = top:CreateFontString(nil, "OVERLAY")
@@ -180,28 +182,12 @@ local function Retire(c)
 	pcall(c.SetUnit, c, nil)
 end
 
--- (Re)builds the container for the tracked ids and icon size. Out of combat only.
-local function Build()
-	if not live or engine == false then return end
-	local map, count, ids = IncludeMap()
-	local size = ns.Get("procs.size")
-	local sig = ids .. "|" .. size
-	if container and sig == containerSig then return end
-	if InCombatLockdown() then pendingBuild = true; return end
-	pendingBuild = nil
-	if container then Retire(container); container = nil end
-	containerSig = sig
-	if count == 0 then return end   -- an empty include map would show every buff
-	if C_AddOns and C_AddOns.IsAddOnLoaded and not C_AddOns.IsAddOnLoaded("Blizzard_AuraContainer") then
-		pcall(C_AddOns.LoadAddOn, "Blizzard_AuraContainer")
-	end
+-- An aura container on a unit showing only the spell ids in map; x = its middle,
+-- from the middle of the row. nil when this client can't do it.
+local function NewContainer(unit, filter, map, count, size, gap, x, color)
 	local ok, c = pcall(CreateFrame, "AuraContainer", nil, live, "CustomAuraContainerTemplate")
-	if not ok or not c or not c.AddAuraGroup then
-		engine = false
-		return
-	end
-	engine = true
-	c:SetPoint("CENTER", live, "CENTER")
+	if not ok or not c or not c.AddAuraGroup then return nil end
+	c:SetPoint("CENTER", live, "CENTER", x, 0)
 	c:SetSize(1, 1)
 	local FD, axes = AnchorUtil and AnchorUtil.FlowDirection, AnchorUtil and AnchorUtil.FlowLayoutAxis
 	if c.SetFlowLayoutAxis and axes then c:SetFlowLayoutAxis(axes.Horizontal) end
@@ -212,31 +198,60 @@ local function Build()
 	local anchor = c.SetFlowLayoutAnchorPoint or c.SetAuraLayoutAnchorPoint
 	if anchor then anchor(c, "TOPLEFT") end
 	local failed
-	local added = pcall(c.AddAuraGroup, c, "procs", "HELPFUL", {
+	local added = pcall(c.AddAuraGroup, c, "procs", filter, {
 		maxFrameCount = math.min(count, 12),   -- never more procs up at once than this
 		candidateFilters = { includeSpellIDs = map },
-		layout = { elementWidth = size, elementHeight = size, elementSpacing = GAP, lineSpacing = GAP },
+		layout = { elementWidth = size, elementHeight = size, elementSpacing = gap, lineSpacing = gap },
 		initializeFrame = function(button)
-			local okInit, err = pcall(InitButton, button, size)
+			local okInit, err = pcall(InitButton, button, size, color)
 			if not okInit and not failed then failed = err end
 		end,
 	})
 	if failed then ns.Print("Proc bar: an icon could not be set up (" .. tostring(failed) .. ").") end
 	if not added then
 		Retire(c)
-		engine = false
-		return
+		return nil
 	end
-	c:SetUnit("player")
+	c:SetUnit(unit)
 	if c.UpdateAllAuras then c:UpdateAllAuras() end
-	container = c
+	return c
+end
+
+-- (Re)builds the containers for the tracked ids, icon size and spacing. Out of combat only.
+local function Build()
+	if not live or engine == false then return end
+	local map, count, ids = IncludeMap()
+	local tmap, tcount, tids = IncludeMap(true)
+	local size, gap = ns.Get("procs.size"), ns.Get("procs.gap")
+	local sig = ids .. "|" .. tids .. "|" .. size .. "|" .. gap .. "|" .. UI.FontPath(true)
+	if sig == containerSig then return end
+	if InCombatLockdown() then pendingBuild = true; return end
+	pendingBuild = nil
+	if container then Retire(container); container = nil end
+	if targetContainer then Retire(targetContainer); targetContainer = nil end
+	containerSig = sig
+	if C_AddOns and C_AddOns.IsAddOnLoaded and not C_AddOns.IsAddOnLoaded("Blizzard_AuraContainer") then
+		pcall(C_AddOns.LoadAddOn, "Blizzard_AuraContainer")
+	end
+	-- An empty include map would show every aura, so no ids = no container.
+	if count > 0 then
+		container = NewContainer("player", "HELPFUL", map, count, size, gap, 0)
+		engine = container ~= nil
+		if not engine then return end
+	end
+	if tcount > 0 then
+		-- Left of the row, with room for five procs in between.
+		targetContainer = NewContainer("target", "HARMFUL|PLAYER", tmap, tcount, size, gap, -3 * (size + gap), UI.SHADOW)
+		if count == 0 then engine = targetContainer ~= nil end
+	end
 end
 M.Build = Build
 
 -- Drops the container so the next Build tries the engine again (offline tests).
 function M.ResetEngine()
 	if container then Retire(container) end
-	container, containerSig, engine = nil, nil, nil
+	if targetContainer then Retire(targetContainer) end
+	container, targetContainer, containerSig, engine = nil, nil, nil, nil
 end
 
 ---------------------------------------------------------------------------
@@ -269,7 +284,19 @@ local function BuffsByName()
 	return out
 end
 
+-- Your own debuff on the target (readable auras only).
+local function FindOnTarget(def)
+	for i = 1, 255 do
+		local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, "target", i, "HARMFUL|PLAYER")
+		if not ok or issecret(aura) or not aura then return nil end
+		for _, id in ipairs(def.ids) do
+			if ns.Readable(aura.spellId) and aura.spellId == id then return aura, id end
+		end
+	end
+end
+
 local function FindAura(def, byName)
+	if def.target then return FindOnTarget(def) end
 	for _, id in ipairs(def.ids or {}) do
 		local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, id)
 		if ok and aura ~= nil then return aura, id end
@@ -315,13 +342,13 @@ local function Icon(i)
 end
 
 local function Layout(n)
-	local size = ns.Get("procs.size")
-	local total = n * (size + GAP) - GAP
+	local size, gap = ns.Get("procs.size"), ns.Get("procs.gap")
+	local total = n * (size + gap) - gap
 	for i = 1, n do
 		local b = icons[i]
 		b:SetSize(size, size)
 		b:ClearAllPoints()
-		b:SetPoint("LEFT", holder, "CENTER", -total / 2 + (i - 1) * (size + GAP), 0)
+		b:SetPoint("LEFT", holder, "CENTER", -total / 2 + (i - 1) * (size + gap), 0)
 		b.border.Fit()
 	end
 end
@@ -379,17 +406,15 @@ local function Update()
 	end
 	for i = n + 1, #icons do icons[i]:Hide(); icons[i].def = nil end
 	Layout(n)
-	local size = ns.Get("procs.size")
-	holder:SetSize(max(size, n * (size + GAP) - GAP), size)
-	holder.handle:SetShown(dimmed)
-	holder:EnableMouse(dimmed)   -- never block clicks above the Cooldown Manager
+	local size, gap = ns.Get("procs.size"), ns.Get("procs.gap")
+	holder:SetSize(max(size, n * (size + gap) - gap), size)
 	holder:Show()
 end
 M.Update = Update
 
 -- Above the Cooldown Manager when attached, else where it was dragged.
 local function Place()
-	if not holder then return end
+	if not holder or holder.moving then return end
 	local cdm = ns.Get("procs.attach") and CooldownManager()
 	holder:ClearAllPoints()
 	if cdm then
@@ -432,8 +457,17 @@ local function Queue()
 end
 
 -- Our own icons need aura and gear events; the container listens by itself.
-ns.On("UNIT_AURA", function(unit) if unit == "player" and (engine == false or preview or ns.Get("unlocked")) then Queue() end end)
+ns.On("UNIT_AURA", function(unit) if (unit == "player" or unit == "target") and (engine == false or preview or ns.Get("unlocked")) then Queue() end end)
 ns.On("PLAYER_EQUIPMENT_CHANGED", Queue)
+-- A new target: point its container at it again, so the old one's debuff goes.
+ns.On("PLAYER_TARGET_CHANGED", function()
+	if targetContainer then
+		pcall(targetContainer.SetUnit, targetContainer, "target")
+		if targetContainer.UpdateAllAuras then pcall(targetContainer.UpdateAllAuras, targetContainer) end
+	elseif engine == false then
+		Queue()
+	end
+end)
 ns.On("PLAYER_ENTERING_WORLD", function()
 	wipe(nameCache)
 	-- The Cooldown Manager is built late (and EllesmereUI rebuilds it): place again after it.
@@ -446,15 +480,14 @@ ns.On("PLAYER_REGEN_ENABLED", function()
 end)
 
 function M:Init()
-	holder = CreateFrame("Frame", "PytteLockProcs", UIParent)
+	holder = CreateFrame("Frame", "LockForeverProcs", UIParent)
 	holder:SetFrameStrata("MEDIUM")
 	holder:SetSize(40, 40)
 	UI.Movable(holder, function() return ns.Get("procs.pos") end, function(p) ns.Set("procs.pos", p); ns.Set("procs.attach", false) end,
 		function(f) f:SetPoint("CENTER", UIParent, "CENTER", 0, -120) end,
 		function() return ns.Get("unlocked") end)
-	holder.handle = UI.Text(holder, 10, "muted", false, "CENTER")
-	holder.handle:SetPoint("BOTTOM", holder, "TOP", 0, 4)
-	holder.handle:SetText("Pytte Lock procs - drag to move")
+	holder:EnableMouse(false)   -- never block clicks above the Cooldown Manager
+	UI.Mover(holder, "Procs", function() return ns.Get("procs.enabled") end)
 	live = CreateFrame("Frame", nil, holder)
 	live:SetAllPoints(holder)
 	icons = {}

@@ -4,7 +4,7 @@ name: Release
 # release and upload it to CurseForge (same setup as axlroden/SpellReplay and HiLoCasino).
 #
 # One-time setup:
-#   - "## X-Curse-Project-ID: <id>" in PytteLock.toc
+#   - "## X-Curse-Project-ID: <id>" in LockForever.toc
 #   - repository secret CF_API_KEY = CurseForge API token
 # Without them the CurseForge upload is skipped; the GitHub release still runs.
 

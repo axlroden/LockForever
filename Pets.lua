@@ -1,14 +1,16 @@
--- Pytte Lock - pets: one button in the EllesmereUI action-button look. Hover it
+-- Lock Forever - pets: one button in the EllesmereUI action-button look. Hover it
 -- and your demons fly out above it; click one to summon it. Left-click the
 -- button itself resummons your last demon, right-click sacrifices it (Demonic
 -- Sacrifice) or dismisses it. The flyout opens and closes through the secure
--- handler, so it works in combat too.
+-- handler, so it works in combat too. It sits in the panel after the stones
+-- (pets.docked), or on a spot of its own.
 local _, ns = ...
 local M = ns.Module("pets")
 local UI = ns.UI
 
 -- Summons in flyout order, bottom (next to the button) to top. needs: a reagent
--- item id instead of a soul shard; free: no reagent at all. Forever has no Felguard.
+-- item id instead of a soul shard (from a vendor, so not with the Legacy perk below);
+-- free: no reagent at all. Forever has no Felguard.
 local DEMONS = {
 	{ id = 688,   free = true },               -- Summon Imp
 	{ id = 697 },                              -- Summon Voidwalker
@@ -19,7 +21,8 @@ local DEMONS = {
 	{ id = 18540, needs = 16583, big = true }, -- Ritual of Doom (Demonic Figurine)
 }
 local SACRIFICE, FEL_DOMINATION, DISMISS_ICON = 18788, 18708, 136095
-local GAP, GROUP_GAP = 2, 8
+local REAGENT_ECONOMY = 1225503   -- Legacy perk: class spells need no reagents sold by vendors
+local FIRST_GAP, GROUP_GAP = 2, 6   -- from the button to the list; extra before Sacrifice and Dismiss
 -- EllesmereUI action buttons: square, icon zoomed 5.5 %, thin black edge,
 -- warm gold on hover.
 local ZOOM = 0.055
@@ -29,13 +32,12 @@ local frame, main, flyout
 local slots = {}      -- flyout buttons, reused
 local pending         -- a rebuild waits for combat to end
 
-local function Known(id)
-	for _, fn in ipairs({ IsPlayerSpell, IsSpellKnown }) do
-		local ok, has = pcall(fn, id)
-		if ok and ns.Readable(has) and has then return true end
-	end
-	return false
-end
+local Known = ns.KnowsSpell
+
+local function Docked() return ns.Get("pets.docked") and ns.Get("stats.enabled") and ns.StatsFrame ~= nil end
+
+-- The button for the panel to place, or nil when it isn't in there.
+function ns.DockedPet() return frame and frame.docked and frame:IsShown() and frame or nil end
 
 local function Look(b)
 	b.icon = b:CreateTexture(nil, "ARTWORK")
@@ -100,13 +102,14 @@ end
 
 local function Refresh()
 	if not frame then return end
-	local shards = ns.ItemCount({ ns.SOUL_SHARD })
+	local shards, noReagent = ns.ItemCount({ ns.SOUL_SHARD }), Known(REAGENT_ECONOMY)
 	for _, b in ipairs(slots) do
 		if b:IsShown() and b.demon then
 			local d = b.demon
-			local have = d.free and 1 or ns.ItemCount({ d.needs or ns.SOUL_SHARD })
+			local free = d.free or d.needs and noReagent
+			local have = free and 1 or ns.ItemCount({ d.needs or ns.SOUL_SHARD })
 			Grey(b, d.id, have)
-			b.count:SetText(d.needs and tostring(ns.ItemCount({ d.needs })) or "")
+			b.count:SetText(d.needs and not free and tostring(have) or "")
 		elseif b:IsShown() and b.spell then
 			Grey(b, b.spell)                                  -- Demonic Sacrifice
 		elseif b:IsShown() then
@@ -130,9 +133,13 @@ local function Build()
 	if InCombatLockdown() then pending = true; return end
 	pending = nil
 	local size = ns.Get("pets.size")
-	frame:SetSize(size, size)
-	main:SetSize(size, size)
+	if not frame.docked then frame:SetSize(size, size) end   -- else the panel sizes it
 	main.border.Fit()
+	-- The list opens above the button, or below it high on the screen.
+	local down = UI.InTopHalf(frame.docked and ns.StatsFrame or frame)
+	local from, to = down and "TOP" or "BOTTOM", down and "BOTTOM" or "TOP"
+	flyout:ClearAllPoints()
+	flyout:SetPoint(from, main, to, 0, 0)
 
 	local known = {}
 	for _, d in ipairs(DEMONS) do
@@ -142,14 +149,14 @@ local function Build()
 	local sacName = Known(SACRIFICE) and ns.SpellName(SACRIFICE)
 
 	-- Flyout: demons, then a gap, then Demonic Sacrifice and Dismiss.
-	local n, y = 0, GAP
+	local n, y, gap = 0, FIRST_GAP, ns.Get("pets.gap")
 	local function Place(b)
 		b:SetSize(size, size)
 		b:ClearAllPoints()
-		b:SetPoint("BOTTOM", flyout, "BOTTOM", 0, y)
+		b:SetPoint(from, flyout, from, 0, down and -y or y)
 		b.border.Fit()
 		b:Show()
-		y = y + size + GAP
+		y = y + size + gap
 	end
 	for _, d in ipairs(known) do
 		n = n + 1
@@ -161,7 +168,7 @@ local function Build()
 		if felDom and not d.big then b.hints[2] = "Shift-click: " .. felDom .. " first (instant)" end
 		Place(b)
 	end
-	y = y + GROUP_GAP - GAP
+	y = y + GROUP_GAP
 	if sacName then
 		n = n + 1
 		local b = Slot(n)
@@ -201,13 +208,14 @@ local function Build()
 	end
 	main.spell, main.title = d and d.id, name or "Pets"
 	main.hints = {}
-	if name then tinsert(main.hints, "Click: summon " .. name) end
+	if name then tinsert(main.hints, "Click: " .. name) end
 	tinsert(main.hints, sacName and ("Right-click: " .. sacName) or "Right-click: dismiss your demon")
 	tinsert(main.hints, "Hover: all your demons")
 	tinsert(main.hints, "Shift + drag: move")
 	Refresh()
 end
 M.Build = Build
+ns.BuildPets = Build
 
 local function Show()
 	if not frame then return end
@@ -219,19 +227,24 @@ function M:Init()
 	frame = CreateFrame("Frame", nil, UIParent)
 	frame:SetFrameStrata("MEDIUM")
 	frame.secureKids = true
-	UI.Movable(frame, function() return ns.Get("pets.pos") end, function(p) ns.db.profile.pets.pos = p end,
+	UI.Movable(frame, function() return ns.Get("pets.pos") end, function(p) ns.db.profile.pets.pos = p; Build() end,
 		function(f) f:SetPoint("BOTTOM", UIParent, "BOTTOM", -260, 160) end,
 		function() return ns.Get("unlocked") and not InCombatLockdown() end)
+	UI.Mover(frame, "Pets", function() return frame:IsShown() and not frame.docked end)
 
-	main = CreateFrame("Button", "PytteLockPetButton", frame, "SecureActionButtonTemplate, SecureHandlerEnterLeaveTemplate")
+	main = CreateFrame("Button", "LockForeverPetButton", frame, "SecureActionButtonTemplate, SecureHandlerEnterLeaveTemplate")
 	main:SetAllPoints()
 	main:RegisterForClicks("AnyUp", "AnyDown")
 	Look(main)
-	UI.DragVia(main, frame)
+	-- A drag moves the button, or the panel it sits in.
+	local function Dragged() return frame.docked and ns.StatsFrame or frame end
+	main:RegisterForDrag("LeftButton")
+	main:SetScript("OnDragStart", function() local f = Dragged(); f:GetScript("OnDragStart")(f) end)
+	main:SetScript("OnDragStop", function() local f = Dragged(); f:GetScript("OnDragStop")(f) end)
 
 	flyout = CreateFrame("Frame", nil, main, "SecureHandlerBaseTemplate")
 	flyout:SetPoint("BOTTOM", main, "TOP", 0, 0)
-	flyout:SetFrameLevel(main:GetFrameLevel() + 5)
+	flyout:SetFrameStrata("HIGH")
 	flyout:Hide()
 	-- Hover opens the flyout; it closes itself once the mouse has been off both
 	-- the button and the flyout for a moment. All of it runs secure (combat-safe).
@@ -248,10 +261,17 @@ end
 function M:Apply()
 	if not frame then return end
 	if InCombatLockdown() then pending = true; return end
-	frame:SetScale(ns.Get("scale"))
-	frame:Place()
+	local docked = Docked()
+	if docked ~= frame.docked then
+		frame.docked, frame.placed = docked, nil   -- placed: the panel's note of where it put it
+		frame:SetParent(docked and ns.StatsFrame or UIParent)
+		frame:SetFrameStrata("MEDIUM")
+	end
+	frame:SetScale(docked and 1 or ns.Get("scale"))   -- in the panel it has the panel's scale
+	if not docked then frame:Place() end
 	Build()
 	Show()
+	ns.LayoutStats()
 end
 
 ns.On("SPELLS_CHANGED", function() if frame then M:Apply() end end)

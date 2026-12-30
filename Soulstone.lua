@@ -1,4 +1,4 @@
--- Pytte Lock - soulstones: announce and whisper when you stone someone, keep a
+-- Lock Forever - soulstones: announce and whisper when you stone someone, keep a
 -- 30 minute timer (saved per character, survives /reload) and notice when the
 -- stoned player dies (the stone is spent then: they take it or lose it).
 local _, ns = ...
@@ -22,18 +22,6 @@ local function State() return ns.db.char.soulstone end
 function ns.SoulstoneLeft()
 	local s = State()
 	if s and s.expires and s.expires > time() then return s.expires - time(), s.target end
-end
-
-function ns.SoulstoneStatusText()
-	local left, target = ns.SoulstoneLeft()
-	if left then return format("|cff4dd17a%s|r |cff9ba7c8%s|r", target, ns.FormatTime(left)) end
-	local cd, s = ns.SoulstoneItemCooldown(), State()
-	if cd and cd > 0 and s and s.died then
-		return format("|cfff87171%s died|r |cff9ba7c8%s|r", s.target, ns.FormatTime(cd))
-	end
-	if cd == nil then return "|cfff87171none in bags|r" end
-	if cd > 0 then return "|cff9ba7c8cooldown " .. ns.FormatTime(cd) .. "|r" end
-	return "|cfffacc14ready - not placed|r"
 end
 
 ns.On("UNIT_SPELLCAST_SENT", function(unit, target, castGUID, spellID)

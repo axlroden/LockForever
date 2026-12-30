@@ -1,7 +1,7 @@
--- Pytte Lock - core: saved settings with profiles, one event dispatcher for all
+-- Lock Forever - core: saved settings with profiles, one event dispatcher for all
 -- modules, settings plumbing, announcements, group roster and slash commands.
 local ADDON, ns = ...
-local PL = LibStub("AceAddon-3.0"):NewAddon("PytteLock", "AceConsole-3.0", "AceEvent-3.0")
+local PL = LibStub("AceAddon-3.0"):NewAddon(ADDON, "AceConsole-3.0", "AceEvent-3.0")
 local LDB     = LibStub("LibDataBroker-1.1", true)
 local LDBIcon = LibStub("LibDBIcon-1.0", true)
 ns.PL, ns.ADDON = PL, ADDON
@@ -13,7 +13,7 @@ local issecret = issecretvalue or function() return false end
 ns.issecret = issecret
 local SendChat = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
 
-ns.TAG = "|cff9482c9Pytte Lock|r"
+ns.TAG = "|cff9482c9Lock|r Forever"
 -- Everything is for warlocks: on other classes nothing is built, no events are
 -- registered and the slash command only says so.
 ns.IS_WARLOCK = select(2, UnitClass("player")) == "WARLOCK"
@@ -30,17 +30,28 @@ ns.defaults = {
 		announce = "AUTO",        -- AUTO (raid > party), RAID, PARTY, SAY, NONE
 		whisperTarget = true,
 		minimap = { hide = false },
+		gameMenu = true,          -- a Lock Forever button in the game menu (Esc), right below Options
 		scale = 1,
+		font = "",                -- a SharedMedia font name; empty = the one Naowh Forever uses, else the game's
 		unlocked = false,         -- show handles and let the HUD frames be dragged
 		clickSound = true,
 		loginMessage = true,
-		-- Stats panel
+		-- Panel
 		stats = {
 			enabled = true, pos = nil,
 			show = { shadow = true, fire = true, crit = true, hit = true, mp5 = true,
-				healthstone = true, soulstone = true, gold = true },
+				healthstone = true, soulstone = true, weaponstone = true, shards = true, gold = true },
 			undead = true,        -- add Naxx undead spell damage (oil, Undead Cleansing gloves, Dawn, Champion)
 			clickMenu = true,     -- clicking the panel opens the summon menu
+			style = "strip",      -- "strip": all on one line; "big": tiles with big numbers
+			lastStone = "firestone",   -- the weapon stone you used last: the one on the button
+			iconGap = 0,          -- pixels between the icons (stones, shards, pet button)
+		},
+		-- Bars next to the panel (Bars.lua): "off", "right", "left", "below" or "above" of it
+		bars = {
+			naowh = "off", naowhLook = false,   -- Naowh Forever's top bar
+			micro = "off", microLook = false,   -- the game's micro menu
+			gap = 0,
 		},
 		-- Summon queue
 		summon = {
@@ -66,12 +77,14 @@ ns.defaults = {
 			enabled = true, pos = nil,
 			attach = true,        -- sit just above the Cooldown Manager
 			x = 0, y = 0,         -- offset from the Cooldown Manager
-			size = 40,
+			size = 40, gap = 4,
 			tracked = {},         -- key -> true/false; unset = the entry's default
 			custom = "",          -- extra buff names or spell ids, comma separated
 		},
 		-- Pet button
 		pets = {
+			docked = true,        -- in the panel, after the stones (its own spot while that is off)
+			gap = 2,              -- between the demons in its list
 			enabled = true, pos = nil,
 			size = 36,
 			last = nil,           -- spell id of the demon summoned last (left-click resummons it)
@@ -89,24 +102,24 @@ ns.defaults = {
 		-- Wrack bar (Wrack.lua)
 		wrack = {
 			enabled = true, pos = nil,
-			attach = true,        -- sit just above the cast bar (EllesmereUI's or Blizzard's), as wide
-			width = 260, height = 14,
+			inBar = true,         -- in place of the cast bar's fill (EllesmereUI's or Blizzard's)
+			width = 260, height = 14,   -- on its own spot
 			gap = 1.5,            -- a gap is at least this long (seconds): what you want to fit in
 			gapDots = { corruption = true, agony = true, siphon = true },   -- bonus ticks that break a gap
-			showTicks = true,     -- bonus tick lines with their letter
-			showCount = true,     -- landed / coming
 		},
 		-- Boss debuffs (Debuffs.lua): CoE, CoR and Faerie Fire on your target
 		debuffs = {
 			enabled = true, pos = nil,
-			size = 36,
+			size = 36, gap = 4,
 			when = "boss",        -- boss (level ??), elite (also elites), any (any enemy)
 			onlyMissing = false,  -- hide the ones that are up
-			track = { coe = true, cor = true, ff = true },
+			ffTimer = true,       -- ... but Faerie Fire always shows, with its time left
+			track = { coe = true, cor = true, ff = true, dust = true },
+			warn = { coe = 30, cor = 30, ff = 30 },   -- pops up again with this many seconds left (0 = only when gone)
 		},
 		-- Soul shard cleanup (Shards.lua)
 		shards = {
-			enabled = true,
+			enabled = false,      -- it deletes items, so you switch it on yourself
 			keep = 20,            -- shards to keep (taken from Soul Shard Auto Deleter the first time)
 			keepSoulBag = true,   -- never delete from a soul bag
 			anyKey = false,       -- any key instead of movement keys only
@@ -168,10 +181,11 @@ end
 -- Re-applies everything after a setting or profile change.
 function ns.Apply()
 	if LDBIcon then
-		if ns.db.profile.minimap.hide then LDBIcon:Hide("PytteLock") else LDBIcon:Show("PytteLock") end
+		LDBIcon:Refresh(ADDON, ns.db.profile.minimap)   -- another profile has its own spot
 	end
 	ns.UI.RepaintAll()
 	for _, m in ipairs(ns.modules) do if m.Apply then m:Apply() end end
+	ns.UI.RefreshMovers(ns.Get("unlocked"))
 	if ns.RefreshOptions then ns.RefreshOptions() end
 end
 
@@ -190,8 +204,10 @@ function ns.On(event, fn)
 	tinsert(handlers[event], fn)
 end
 
+-- One module's error is reported and doesn't keep the event from the others.
+local call = securecallfunction or function(fn, ...) return fn(...) end
 function PL:Dispatch(event, ...)
-	for _, fn in ipairs(handlers[event]) do fn(...) end
+	for _, fn in ipairs(handlers[event]) do call(fn, ...) end
 end
 
 -- Readable(...) is false when any value is nil or secret.
@@ -208,6 +224,14 @@ end
 --==========================================================================
 
 local function Escape(msg) return (tostring(msg):gsub("|", "||")) end
+
+-- The game can block addons from chatting (boss fights); then nothing is said.
+local function Send(msg, ...)
+	local locked = C_ChatInfo and C_ChatInfo.InChatMessagingLockdown
+	if locked and locked() then return false end
+	SendChat(Escape(msg), ...)
+	return true
+end
 
 function ns.GroupChannel()
 	if IsInRaid() then return "RAID" elseif IsInGroup() then return "PARTY" end
@@ -226,8 +250,7 @@ function ns.Announce(msg, fromClick)
 	elseif mode == "PARTY" then ch = IsInGroup() and "PARTY" or nil
 	elseif mode == "SAY" then ch = (fromClick or IsInInstance()) and "SAY" or ns.GroupChannel()
 	end
-	if ch then SendChat(Escape(msg), ch) end
-	return ch
+	if ch and Send(msg, ch) then return ch end
 end
 
 -- An empty whisper message means no whisper.
@@ -235,7 +258,7 @@ function ns.Whisper(name, msg)
 	if Trim(msg) == "" or not ns.db.profile.whisperTarget then return end
 	local to = ns.FullName(name)
 	if to and to ~= ns.UnitFullName("player") and to ~= UnitName("player") then
-		SendChat(Escape(msg), "WHISPER", nil, to)
+		Send(msg, "WHISPER", nil, to)
 	end
 end
 
@@ -318,6 +341,15 @@ function ns.SpellIcon(id)
 	return 134400   -- question mark
 end
 
+function ns.KnowsSpell(id)
+	local fns = { IsPlayerSpell or false, IsSpellKnown or false, C_SpellBook and C_SpellBook.IsSpellKnown or false }
+	for _, fn in ipairs(fns) do
+		local ok, has = pcall(fn, id)
+		if ok and ns.Readable(has) and has then return true end
+	end
+	return false
+end
+
 function ns.ItemCount(ids)
 	local n = 0
 	for _, id in ipairs(ids) do
@@ -330,17 +362,6 @@ end
 ns.SOUL_SHARD = 6265
 ns.HEALTHSTONES = { 5512, 19004, 19005, 5511, 19006, 19007, 5509, 19008, 19009, 5510, 19010, 19011, 9421, 19012, 19013 }
 ns.SOULSTONES = { 5232, 16892, 16893, 16895, 16896 }
-
--- Seconds left on the first soulstone item's cooldown (0 = ready), or nil if none.
-function ns.SoulstoneItemCooldown()
-	for _, id in ipairs(ns.SOULSTONES) do
-		if ns.ItemCount({ id }) > 0 then
-			local start, duration = C_Container.GetItemCooldown(id)
-			if not ns.Readable(start, duration) then return nil end
-			return start > 0 and max(0, start + duration - GetTime()) or 0
-		end
-	end
-end
 
 function ns.FormatTime(s)
 	s = max(0, s)
@@ -357,13 +378,13 @@ local HELP = {
 	"/plock  - open the settings",
 	"/plock summon  - show/hide the summon queue",
 	"/plock menu  - show/hide the summon menu (your group, click to summon)",
-	"/plock stats  - show/hide the stats panel",
+	"/plock stats  - show/hide the panel",
 	"/plock procs  - preview the proc bar (shows the procs you can get)",
 	"/plock auras  - list your buffs with their spell ids",
 	"/plock wrack  - show a sample Wrack channel on the Wrack bar",
 	"/plock debuffs  - say which boss debuffs your target has",
 	"/plock gold [reset]  - gold earned / spent this session (reset starts over)",
-	"/plock unlock | lock  - move the stats panel, proc bar, pet button and queue",
+	"/plock unlock | lock  - move the panel, proc bar, pet button and queue",
 	"/plock profile <name>  - switch to (or create) a profile",
 	"/plock resetpos  - put every frame back in its default spot",
 }
@@ -391,10 +412,10 @@ function PL:SlashCmd(input)
 		if rest and Trim(rest):lower() == "reset" then ns.GoldReset(); ns.Print("gold session started over.") end
 		ns.GoldPrint()
 	elseif cmd == "unlock" or cmd == "lock" then
-		ns.Set("unlocked", cmd == "unlock")
-		ns.Print(cmd == "unlock" and "Frames unlocked - drag them, then /plock lock." or "Frames locked.")
+		ns.MoveFrames(cmd == "unlock")
+		ns.Print(cmd == "unlock" and "Drag the boxes where you want them, then click Done (or /plock lock)." or "Frames locked.")
 	elseif cmd == "profile" and rest and Trim(rest) ~= "" then
-		ns.db:SetProfile(Trim(rest))
+		ns.db:SetProfile(Trim(input:match("^%s*%S+%s+(.*)$")))   -- all of it: names can have spaces
 		ns.Print("Profile: " .. ns.db:GetCurrentProfile())
 	elseif cmd == "resetpos" then
 		ns.ResetPositions()
@@ -409,7 +430,7 @@ function ns.ResetPositions()
 	ns.db.profile.summon.menuPos = nil
 	ns.db.profile.pets.pos = nil
 	ns.db.profile.debuffs.pos = nil
-	ns.db.profile.wrack.pos, ns.db.profile.wrack.attach = nil, true
+	ns.db.profile.wrack.pos, ns.db.profile.wrack.inBar = nil, true
 	ns.db.profile.procs.pos, ns.db.profile.procs.attach = nil, true
 	ns.db.profile.procs.x, ns.db.profile.procs.y = 0, 0
 	ns.Apply()
@@ -423,27 +444,27 @@ end
 function PL:OnInitialize()
 	if not ns.IS_WARLOCK then
 		self:SetEnabledState(false)
-		for _, name in ipairs({ "plock", "pyttelock" }) do
+		for _, name in ipairs({ "plock", "lockforever" }) do
 			self:RegisterChatCommand(name, function() ns.Print("is a warlock addon, so it stays off on this character.") end)
 		end
 		return
 	end
-	ns.db = LibStub("AceDB-3.0"):New("PytteLockDB", ns.defaults, true)
+	ns.db = LibStub("AceDB-3.0"):New(ADDON .. "DB", ns.defaults, true)
 	for _, cb in ipairs({ "OnProfileChanged", "OnProfileCopied", "OnProfileReset" }) do
 		ns.db.RegisterCallback(ns, cb, function() ns.Apply() end)
 	end
 	for _, m in ipairs(ns.modules) do if m.Init then m:Init() end end
 
 	if LDB and LDBIcon then
-		LDBIcon:Register("PytteLock", LDB:NewDataObject("PytteLock", {
-			type = "launcher", text = "Pytte Lock", icon = ns.UI.ICON,
+		LDBIcon:Register(ADDON, LDB:NewDataObject(ADDON, {
+			type = "launcher", text = "Lock Forever", icon = ns.UI.ICON,
 			OnClick = function(_, button)
 				if button == "RightButton" then ns.OpenOptions()
-				elseif IsShiftKeyDown() then ns.Set("unlocked", not ns.Get("unlocked"))
+				elseif IsShiftKeyDown() then ns.MoveFrames(not ns.Get("unlocked"))
 				else ns.ToggleQueue() end
 			end,
 			OnTooltipShow = function(tt)
-				tt:AddLine("Pytte Lock  " .. ns.Version())
+				tt:AddLine("|cff9482c9Lock|r |cffffffffForever|r  " .. ns.Version())
 				tt:AddLine("|cffffffffLeft-click:|r summon queue")
 				tt:AddLine("|cffffffffShift-click:|r " .. (ns.Get("unlocked") and "lock" or "unlock") .. " frames")
 				tt:AddLine("|cffffffffRight-click:|r settings")
@@ -451,7 +472,7 @@ function PL:OnInitialize()
 			end,
 		}), ns.db.profile.minimap)
 	end
-	for _, name in ipairs({ "plock", "pyttelock" }) do self:RegisterChatCommand(name, "SlashCmd") end
+	for _, name in ipairs({ "plock", "lockforever" }) do self:RegisterChatCommand(name, "SlashCmd") end
 	if ns.BuildOptions then ns.BuildOptions() end
 end
 

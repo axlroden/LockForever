@@ -1,4 +1,4 @@
--- Pytte Lock - UI kit in the NaowhForever house look. Follows NaowhForever's
+-- Lock Forever - UI kit in the NaowhForever house look. Follows NaowhForever's
 -- live theme and fonts when it is loaded, otherwise its "Midnight" palette.
 local _, ns = ...
 local UI = {}
@@ -22,9 +22,9 @@ UI.SHADOW  = { r = 0.67, g = 0.40, b = 1.00 }   -- warlock purple
 local FALLBACK_MEDIA = { chevron = "Interface\\Buttons\\Arrow-Down-Up", cog = "Interface\\Buttons\\UI-OptionsButton" }
 
 UI.HEADER, UI.PAD, UI.FOOTER = 52, 12, 20
-UI.CARD_PAD, UI.CARD_GAP, UI.CARD_TITLE = 10, 8, 30
-local HEADER, PAD, CARD_PAD, CARD_GAP = UI.HEADER, UI.PAD, UI.CARD_PAD, UI.CARD_GAP
-local DISABLED_ALPHA, CARD_FILL, CARD_EDGE = 0.4, 0.035, 0.7
+UI.CARD_PAD = 10
+local HEADER, PAD = UI.HEADER, UI.PAD
+local DISABLED_ALPHA = 0.4
 UI.ICON = "Interface\\Icons\\Spell_Shadow_SoulGem"
 
 local function Naowh()
@@ -42,8 +42,8 @@ local function BaseTheme()
 	return FALLBACK_THEME
 end
 
--- NaowhForever's text and accent colors (live), on the stats box's surfaces:
--- every window, card, button and field is drawn in the chat-box colors.
+-- NaowhForever's text and accent colors (live), on the panel's surfaces:
+-- every window, section, button and field is drawn in the chat-box colors.
 local BOX_THEME = setmetatable({
 	bg    = { r = UI.HUD_BG.r, g = UI.HUD_BG.g, b = UI.HUD_BG.b },
 	panel = { r = 0.10, g = 0.115, b = 0.125 },
@@ -57,7 +57,27 @@ local BOX_THEME = setmetatable({
 function UI.Theme() return BOX_THEME end
 local Theme = UI.Theme
 
+-- The game's own fonts, for when no addon brings SharedMedia (which has these too).
+local GAME_FONTS = { ["Friz Quadrata TT"] = "Fonts\\FRIZQT__.TTF", ["Arial Narrow"] = "Fonts\\ARIALN.TTF",
+	["Morpheus"] = "Fonts\\MORPHEUS.TTF", ["Skurri"] = "Fonts\\SKURRI.TTF" }
+local function SharedFonts()
+	local LSM = LibStub and LibStub("LibSharedMedia-3.0", true)
+	return LSM and LSM:HashTable("font") or GAME_FONTS
+end
+
+-- For the font dropdown: { name, text, file } each, by name.
+function UI.FontList()
+	local list = {}
+	for name, path in pairs(SharedFonts()) do list[#list + 1] = { name, name, path } end
+	table.sort(list, function(a, b) return a[1]:lower() < b[1]:lower() end)
+	table.insert(list, 1, { "", Naowh() and "Same as Naowh Forever" or "Game default" })
+	return list
+end
+
 function UI.FontPath(heading)
+	local own = ns.db and ns.Get("font")
+	own = own and own ~= "" and SharedFonts()[own]   -- nil when the addon that brought it is gone
+	if own then return own end
 	local N = Naowh()
 	local fn = N and (heading and N.HeadingFontPath or N.UIFontPath)
 	if fn then
@@ -117,7 +137,7 @@ function UI.Text(parent, size, colorKey, heading, justify)
 	if heading then fs:SetShadowColor(0, 0, 0, 1); fs:SetShadowOffset(1, -1) end
 	if justify then fs:SetJustifyH(justify) end
 	Paint(function(T)
-		fs:SetFont(FontPath(heading), size, "")
+		if fs:SetFont(FontPath(heading), size, "") == false then fs:SetFont(STANDARD_TEXT_FONT, size, "") end
 		if colorKey then SetRGB(fs, T[colorKey] or T.fg) end
 	end)
 	return fs
@@ -261,7 +281,17 @@ function UI.Field(parent, w, h, onCommit, get)
 	return box
 end
 
--- options: array of { value, text }, or a function returning one.
+-- options: array of { value, text, font file (to show it in) }, or a function returning one.
+local menuFonts = {}
+local function MenuFont(path)
+	local f = menuFonts[path]
+	if not f then
+		f = CreateFont("LockForeverMenuFont" .. #menuFonts + 1)
+		f:SetFont(path, 13, "")
+		menuFonts[path], menuFonts[#menuFonts + 1] = f, f
+	end
+	return f
+end
 function UI.Dropdown(parent, w, h, options, getValue, setValue)
 	local function List() return type(options) == "function" and options() or options end
 	local dd = Button(parent, "", w, h)
@@ -282,8 +312,13 @@ function UI.Dropdown(parent, w, h, options, getValue, setValue)
 		if self.disabled then return end
 		Click()
 		MenuUtil.CreateContextMenu(self, function(_, root)
-			for _, o in ipairs(List()) do
-				root:CreateRadio(o[2], function() return getValue() == o[1] end, function() setValue(o[1]); dd:Refresh() end)
+			local list = List()
+			if #list > 20 and root.SetScrollMode then root:SetScrollMode(420) end
+			for _, o in ipairs(list) do
+				local item = root:CreateRadio(o[2], function() return getValue() == o[1] end, function() setValue(o[1]); dd:Refresh() end)
+				if o[3] and item and item.AddInitializer then
+					item:AddInitializer(function(button) if button.fontString then button.fontString:SetFontObject(MenuFont(o[3])) end end)
+				end
 			end
 		end)
 	end)
@@ -291,8 +326,33 @@ function UI.Dropdown(parent, w, h, options, getValue, setValue)
 	return dd
 end
 
--- A themed checkbox with a label.
-function UI.Toggle(parent, text, get, set, width)
+-- A small on/off switch: a knob on the right and the accent color when on.
+function UI.Switch(parent, get, set)
+	local btn = CreateFrame("Button", nil, parent)
+	btn:SetSize(34, 16)
+	local bg, border = btn:CreateTexture(nil, "BACKGROUND"), Border(btn)
+	bg:SetAllPoints()
+	local knob = btn:CreateTexture(nil, "ARTWORK")
+	knob:SetSize(12, 12)
+	function btn:Refresh()
+		local T, on = Theme(), get() and true or false
+		local c = on and T.accent or T.bg
+		bg:SetColorTexture(c.r, c.g, c.b, 1)
+		local edge = on and T.accent or T.selectedEdge
+		border:SetColor(edge.r, edge.g, edge.b, 1)
+		border.Fit()
+		local k = on and T.fg or T.muted
+		knob:SetColorTexture(k.r, k.g, k.b, 1)
+		knob:ClearAllPoints()
+		knob:SetPoint(on and "RIGHT" or "LEFT", on and -2 or 2, 0)
+	end
+	btn:SetScript("OnClick", function(self) Click(); set(not get()); self:Refresh() end)
+	Paint(function() btn:Refresh() end)
+	return btn
+end
+
+-- A themed checkbox with a label. icon: a texture shown before the label.
+function UI.Toggle(parent, text, get, set, width, icon)
 	local btn = CreateFrame("Button", nil, parent)
 	btn:SetSize(width or 260, 22)
 	local box = CreateFrame("Frame", nil, btn)
@@ -304,8 +364,18 @@ function UI.Toggle(parent, text, get, set, width)
 	check:SetPoint("TOPLEFT", 4, -4)
 	check:SetPoint("BOTTOMRIGHT", -4, 4)
 	local label = Text(btn, 12, "fg", false, "LEFT")
-	label:SetPoint("LEFT", box, "RIGHT", 8, 0)
+	if icon then
+		local tex = btn:CreateTexture(nil, "ARTWORK")
+		tex:SetSize(16, 16)
+		tex:SetPoint("LEFT", box, "RIGHT", 7, 0)
+		tex:SetTexture(icon)
+		tex:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+		label:SetPoint("LEFT", tex, "RIGHT", 6, 0)
+	else
+		label:SetPoint("LEFT", box, "RIGHT", 8, 0)
+	end
 	label:SetPoint("RIGHT")
+	label:SetWordWrap(false)
 	label:SetText(text)
 	function btn:Refresh()
 		local T, on = Theme(), get() and true or false
@@ -321,33 +391,6 @@ function UI.Toggle(parent, text, get, set, width)
 	return btn
 end
 
--- A titled card. below: a frame to sit under, a y offset from the top, or nil
--- (caller anchors it). Every card gets a right-aligned muted note.
-function UI.Card(parent, title, below, height)
-	local card = CreateFrame("Frame", nil, parent)
-	if type(below) == "table" then
-		card:SetPoint("TOPLEFT", below, "BOTTOMLEFT", 0, -CARD_GAP)
-		card:SetPoint("RIGHT", parent, "RIGHT", -PAD, 0)
-	elseif below then
-		card:SetPoint("TOPLEFT", PAD, below)
-		card:SetPoint("RIGHT", parent, "RIGHT", -PAD, 0)
-	end
-	if height then card:SetHeight(height) end
-	local fill, border = card:CreateTexture(nil, "BACKGROUND"), Border(card)
-	fill:SetAllPoints()
-	local head = Text(card, 12, "accent", true, "LEFT")
-	head:SetPoint("TOPLEFT", CARD_PAD, -10)
-	head:SetText(title)
-	card.note = Text(card, 11, "muted", false, "RIGHT")
-	card.note:SetPoint("TOPRIGHT", -CARD_PAD, -11)
-	Paint(function(T)
-		fill:SetColorTexture(T.fg.r, T.fg.g, T.fg.b, CARD_FILL)
-		border:SetColor(0, 0, 0, CARD_EDGE)
-		border.Fit()
-	end)
-	return card
-end
-
 function UI.FieldLabel(parent, text, x, y, size, color)
 	local fs = Text(parent, size or 11, color or "muted", false, "LEFT")
 	fs:SetPoint("TOPLEFT", x, y)
@@ -355,18 +398,28 @@ function UI.FieldLabel(parent, text, x, y, size, color)
 	return fs
 end
 
--- A plain box for HUD frames such as the stats panel.
-function UI.Box(parent)
+-- A plain box for HUD frames such as the panel. solid: not see-through.
+function UI.Box(parent, solid)
 	local f = CreateFrame("Frame", nil, parent or UIParent)
 	local bg, border = f:CreateTexture(nil, "BACKGROUND", nil, -8), Border(f, "OVERLAY")
 	bg:SetAllPoints()
 	Paint(function()
 		local c = UI.HUD_BG
-		bg:SetColorTexture(c.r, c.g, c.b, c.a)
+		bg:SetColorTexture(c.r, c.g, c.b, solid and 1 or c.a)
 		border:SetColor(0, 0, 0, 1)
 		border.Fit()
 	end)
 	return f
+end
+
+-- A few pixels from the edge of the screen means at the edge: by hand you never quite get there.
+local SNAP = 5
+local function Snap(point, relPoint, x, y)
+	if point == relPoint then
+		if (point:find("TOP") or point:find("BOTTOM")) and math.abs(y) <= SNAP then y = 0 end
+		if (point:find("LEFT") or point:find("RIGHT")) and math.abs(x) <= SNAP then x = 0 end
+	end
+	return point, relPoint, x, y
 end
 
 -- Makes a frame draggable and remembers its spot: Shift + drag always moves it,
@@ -388,14 +441,31 @@ function UI.Movable(f, getPos, setPos, place, unlocked)
 		self:StopMovingOrSizing()
 		self.dragEnd = GetTime()
 		local point, _, relPoint, x, y = self:GetPoint()
+		point, relPoint, x, y = Snap(point, relPoint or point, x or 0, y or 0)
+		if not (self.secureKids and InCombatLockdown()) then
+			self:ClearAllPoints()
+			self:SetPoint(point, UIParent, relPoint, x, y)
+		end
 		setPos({ point, relPoint, x, y })
 	end)
 	function f:Place()
 		self:ClearAllPoints()
 		local pos = getPos()
-		if type(pos) == "table" and pos[1] then self:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4]) else place(self) end
+		if type(pos) == "table" and pos[1] then
+			local point, relPoint, x, y = Snap(pos[1], pos[2] or pos[1], pos[3] or 0, pos[4] or 0)
+			self:SetPoint(point, UIParent, relPoint, x, y)
+		else
+			place(self)
+		end
 	end
 	f:Place()
+end
+
+-- Whether a frame's middle is in the top half of the screen (menus and tooltips then open below it).
+function UI.InTopHalf(f)
+	local _, y = f:GetCenter()
+	local h = UIParent:GetHeight()
+	return y ~= nil and h ~= nil and y * f:GetEffectiveScale() > h * UIParent:GetEffectiveScale() / 2
 end
 
 -- Lets a drag that starts on a child (a row, an icon) move the frame f.
@@ -405,12 +475,104 @@ function UI.DragVia(child, f)
 	child:SetScript("OnDragStop", function() f:GetScript("OnDragStop")(f) end)
 end
 
+-- Move mode ("Move frames"): each frame gets a box over it, bigger than the frame
+-- and in front of everything in it, so you can grab it anywhere, small bars too.
+-- shown() says whether the frame is in use.
+local movers, moveBar = {}, nil
+local STRIP, SIDE, MIN_W = 20, 6, 130   -- name strip on top, room around, smallest box
+
+function UI.Mover(f, label, shown)
+	local m = CreateFrame("Frame", nil, UIParent)
+	m:Hide()
+	m:SetFrameStrata("HIGH")
+	m:SetFrameLevel(100)
+	m:EnableMouse(true)
+	UI.DragVia(m, f)
+	m.f, m.shown = f, shown
+	m.fill = m:CreateTexture(nil, "BACKGROUND")
+	m.fill:SetAllPoints()
+	m.strip = m:CreateTexture(nil, "BORDER")
+	m.strip:SetPoint("TOPLEFT")
+	m.strip:SetPoint("TOPRIGHT")
+	m.strip:SetHeight(STRIP - 2)
+	m.border = Border(m, "OVERLAY")
+	m.label = Text(m, 12, nil, true, "CENTER")
+	m.label:SetPoint("CENTER", m.strip, "CENTER")
+	m.label:SetText(label)
+	m.label:SetTextColor(1, 1, 1, 1)
+	local function Look(over)
+		local a = Theme().accent
+		m.fill:SetColorTexture(a.r, a.g, a.b, over and 0.35 or 0.18)
+		m.strip:SetColorTexture(a.r * 0.45, a.g * 0.45, a.b * 0.45, over and 1 or 0.85)
+		m.border:SetColor(a.r, a.g, a.b, 1)
+	end
+	m.Look = Look
+	m:SetScript("OnEnter", function() Look(true) end)
+	m:SetScript("OnLeave", function() Look(false) end)
+	movers[#movers + 1] = m
+	return m
+end
+
+-- A bar at the top of the screen while the frames can be moved, to finish with.
+local function MoveBar()
+	if moveBar then return moveBar end
+	moveBar = UI.Box(UIParent)
+	moveBar:SetSize(380, 40)
+	moveBar:SetPoint("TOP", 0, -90)
+	moveBar:SetFrameStrata("DIALOG")
+	moveBar:EnableMouse(true)
+	local t = Text(moveBar, 13, "fg", true, "LEFT")
+	t:SetPoint("LEFT", 14, 0)
+	t:SetText("Drag the boxes where you want them")
+	local done = UI.Button(moveBar, "Done", 84, 26, function() ns.MoveFrames(false) end, true)
+	done:SetPoint("RIGHT", -8, 0)
+	return moveBar
+end
+
+function UI.RefreshMovers(on)
+	for _, m in ipairs(movers) do
+		local show = on and m.shown() and true or false
+		if show then
+			local f = m.f
+			local side = max(SIDE, (MIN_W - f:GetWidth()) / 2)
+			m:SetScale(f:GetScale())
+			m:ClearAllPoints()
+			m:SetPoint("TOPLEFT", f, "TOPLEFT", -side, STRIP)
+			m:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", side, -SIDE)
+			m.Look(false)
+			m.border.Fit()
+		end
+		m:SetShown(show)
+	end
+	if on or moveBar then MoveBar():SetShown(on and true or false) end
+end
+
 -- True right after f was dragged: the mouse-up that ends a drag is not a click.
 function UI.JustDragged(f) return f.dragEnd ~= nil and GetTime() - f.dragEnd < 0.3 end
 
+-- A bare window: the solid dark backdrop with a border, movable, nothing on it.
+-- o = { getPos, setPos, place, unlocked, escClose }
+function UI.Panel(name, w, h, o)
+	local f = CreateFrame("Frame", name, UIParent)
+	f:Hide()
+	f:SetSize(w, h)
+	f:SetToplevel(true)
+	f:EnableMouse(true)
+	UI.Movable(f, o.getPos, o.setPos, o.place, o.unlocked)
+	if o.escClose then tinsert(UISpecialFrames, name) end
+	local bg, border = f:CreateTexture(nil, "BACKGROUND", nil, -8), Border(f, "OVERLAY")
+	bg:SetAllPoints()
+	Paint(function(T)
+		bg:SetColorTexture(T.bg.r, T.bg.g, T.bg.b, 0.97)
+		border:SetColor(0, 0, 0, 1)
+		border.Fit()
+	end)
+	return f
+end
+
 -- A window: backdrop, header with icon, two-word title, subtitle, settings
 -- and close buttons, and two footer texts.
--- o = { title = { "Pytte", "Lock" }, getPos, setPos, place, unlocked, onCog, escClose }
+-- o = { title = { "Summon", "Queue" }, getPos, setPos, place, unlocked, onCog, escClose }
 function UI.Window(name, w, h, o)
 	local f = CreateFrame("Frame", name, UIParent)
 	f:Hide()
@@ -430,7 +592,7 @@ function UI.Window(name, w, h, o)
 	local outer = Border(f, "OVERLAY")
 	local title = Text(f, 20, "fg", true, "LEFT")
 	Paint(function(T)
-		bg:SetColorTexture(T.bg.r, T.bg.g, T.bg.b, 0.97)   -- the stats box's color, but solid
+		bg:SetColorTexture(T.bg.r, T.bg.g, T.bg.b, 0.97)   -- the panel's color, but solid
 		tint:SetColorTexture(T.panel.r, T.panel.g, T.panel.b, 0.6)
 		outer:SetColor(0, 0, 0, 1)
 		outer.Fit()
@@ -446,7 +608,7 @@ function UI.Window(name, w, h, o)
 	logo:SetTexCoord(0.07, 0.93, 0.07, 0.93)
 	title:SetPoint("TOPLEFT", logo, "TOPRIGHT", 10, 1)
 	local close = Button(f, "x", 24, 24, function()
-		if InCombatLockdown() and o.combatLocked then return print("|cff9482c9Pytte Lock|r: can't close this window in combat.") end
+		if InCombatLockdown() and o.combatLocked then return print("|cff9482c9Lock|r Forever: can't close this window in combat.") end
 		f:Hide()
 	end)
 	close:SetPoint("RIGHT", f, "TOPRIGHT", -8, -HEADER / 2)

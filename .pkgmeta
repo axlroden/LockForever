@@ -1,4 +1,4 @@
-package-as: PytteLock
+package-as: LockForever
 
 manual-changelog:
   filename: CHANGELOG.md

@@ -1,4 +1,4 @@
--- Pytte Lock - channel tick marks: a thin line on your cast bar at each tick of
+-- Lock Forever - channel tick marks: a thin line on your cast bar at each tick of
 -- Drain Life, Drain Soul, Drain Mana, Hellfire, Rain of Fire, Health Funnel
 -- and Wrack, so you can see when the next one lands and stop right after it.
 --

@@ -1,4 +1,4 @@
--- Pytte Lock - summon menu: click the stats panel to list your group; left-click
+-- Lock Forever - summon menu: click the panel to list your group; left-click
 -- a name to cast Ritual of Summoning on them, right-click to target them.
 -- Names are secure buttons, so the menu only opens, closes, refills or moves out
 -- of combat. Drag it by its background; it then opens where you left it.
@@ -7,11 +7,14 @@ local UI = ns.UI
 local M = ns.Module("summonMenu")
 local floor, max, ceil = math.floor, math.max, math.ceil
 
-local MAX_MEMBERS, BTN_W, BTN_H, GAP = 40, 140, 22, 4
-local HEAD, PAD = 28, 8
+-- The look of the panel's big numbers: solid dark, flat tiles, small gaps.
+local MAX_MEMBERS, BTN_W, BTN_H, GAP = 40, 140, 24, 3
+local HEAD, FOOT, PAD, MIN_W = 26, 20, 5, 200
+local TILE = { r = 0.09, g = 0.105, b = 0.125 }
+local TILE_HOVER = { r = 0.16, g = 0.18, b = 0.21 }
+local ASKED = { r = 0.98, g = 0.80, b = 0.08 }
+local ICON = 698   -- Ritual of Summoning
 local menu, buttons
-
-local function RitualName() return ns.SpellName(698) or "Ritual of Summoning" end
 
 local function ClassColor(unit)
 	local ok, _, class = pcall(UnitClass, unit)
@@ -48,29 +51,35 @@ local function Populate()
 	if not menu or InCombatLockdown() then return end
 	local list = Members()
 	local cols = #list <= 10 and 1 or #list <= 20 and 2 or 4
-	local rows = max(1, ceil(#list / cols))
+	local rows = ceil(#list / cols)
+	local w = max(MIN_W, PAD * 2 + cols * BTN_W + (cols - 1) * GAP)
+	local each = (w - PAD * 2 - (cols - 1) * GAP) / cols
 	for i, b in ipairs(buttons) do
 		local m = list[i]
 		b:SetShown(m ~= nil)
 		if m then
 			local col, row = floor((i - 1) / rows), (i - 1) % rows   -- fill down, then across
 			b:ClearAllPoints()
-			b:SetPoint("TOPLEFT", PAD + col * (BTN_W + GAP), -HEAD - row * (BTN_H + GAP))
-			b:SetAttribute("type1", "spell"); b:SetAttribute("spell1", RitualName()); b:SetAttribute("unit1", m.unit)
+			b:SetPoint("TOPLEFT", PAD + col * (each + GAP), -HEAD - row * (BTN_H + GAP))
+			b:SetSize(each, BTN_H)
+			ns.BindSummon(b, "1", m.unit)
 			b:SetAttribute("type2", "target"); b:SetAttribute("unit2", m.unit)
 			b.member = m
 			b.label:SetText(m.name)
-			UI.SetRGB(b.label, ClassColor(m.unit))
+			local c = ClassColor(m.unit)
+			UI.SetRGB(b.label, c)
+			b.bar:SetColorTexture(c.r, c.g, c.b, 1)
 			b.tag:SetText(m.asked and "asked" or "")
 		end
 	end
+	menu.hint:SetShown(#list > 0)
 	menu.empty:SetShown(#list == 0)
-	menu:SetSize(max(220, PAD * 2 + cols * BTN_W + (cols - 1) * GAP), HEAD + max(1, rows) * (BTN_H + GAP) + 20)
+	menu:SetSize(w, HEAD + (#list > 0 and rows * (BTN_H + GAP) - GAP + FOOT or BTN_H + PAD))
 end
 M.Populate = Populate
 
--- Opens where you dragged it, else beside the anchor (the stats panel) on
--- whichever side has room.
+-- Opens where you dragged it, else below or above the anchor (the panel),
+-- whichever has room.
 local function Place(anchor)
 	menu:ClearAllPoints()
 	local pos = ns.db.profile.summon.menuPos
@@ -78,11 +87,10 @@ local function Place(anchor)
 		return menu:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
 	end
 	local x = anchor and anchor.GetCenter and anchor:GetCenter()
-	local half = UIParent:GetWidth() and UIParent:GetWidth() / 2
-	if anchor and x and half and x > half then
-		menu:SetPoint("TOPRIGHT", anchor, "TOPLEFT", -6, 0)
-	elseif anchor and x then
-		menu:SetPoint("TOPLEFT", anchor, "TOPRIGHT", 6, 0)
+	if x and UI.InTopHalf(anchor) then
+		menu:SetPoint("TOP", anchor, "BOTTOM", 0, -6)
+	elseif x then
+		menu:SetPoint("BOTTOM", anchor, "TOP", 0, 6)
 	else
 		menu:SetPoint("CENTER")
 	end
@@ -100,38 +108,59 @@ end
 ns.On("GROUP_ROSTER_UPDATE", function() if menu and menu:IsShown() then Populate() end end)
 
 function M:Init()
-	menu = UI.Box(UIParent)
+	menu = UI.Box(UIParent, true)
 	menu:SetFrameStrata("HIGH")
 	menu:EnableMouse(true)
 	menu.secureKids = true
 	UI.Movable(menu, function() end, function(p) ns.db.profile.summon.menuPos = p end,
 		function() end, function() return true end)
 	menu:Hide()
-	local title = UI.Text(menu, 12, "accent", true, "LEFT")
-	title:SetPoint("TOPLEFT", PAD, -8)
+	local icon = menu:CreateTexture(nil, "ARTWORK")
+	icon:SetSize(16, 16)
+	icon:SetPoint("TOPLEFT", PAD, -PAD)
+	icon:SetTexture(ns.SpellIcon(ICON))
+	icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+	local title = UI.Text(menu, 12, "fg", true, "LEFT")
+	title:SetPoint("LEFT", icon, "RIGHT", 6, 0)
 	title:SetText("Summon")
-	local hint = UI.Text(menu, 10, "muted", false, "LEFT")
-	hint:SetPoint("LEFT", title, "RIGHT", 8, 0)
-	hint:SetText("left: summon   right: target   drag: move")
-	local close = UI.Button(menu, "x", 18, 18, function()
-		if not InCombatLockdown() then menu:Hide() end
-	end)
-	close:SetPoint("TOPRIGHT", -4, -4)
+	-- A plain x, no box around it.
+	local close = CreateFrame("Button", nil, menu)
+	close:SetSize(HEAD, HEAD)
+	close:SetPoint("TOPRIGHT")
+	local x = UI.Text(close, 13, "muted", true, "CENTER")
+	x:SetPoint("CENTER")
+	x:SetText("x")
+	close:SetScript("OnEnter", function() UI.SetRGB(x, UI.Theme().fg) end)
+	close:SetScript("OnLeave", function() UI.SetRGB(x, UI.Theme().muted) end)
+	close:SetScript("OnClick", function() if not InCombatLockdown() then menu:Hide() end end)
 	menu.empty = UI.Text(menu, 12, "muted", false, "CENTER")
-	menu.empty:SetPoint("TOP", 0, -HEAD - 4)
-	menu.empty:SetText("You're not in a group.")
+	menu.empty:SetPoint("CENTER", menu, "BOTTOM", 0, PAD + BTN_H / 2)
+	menu.empty:SetText("You're not in a group")
+	menu.hint = UI.Text(menu, 10, "muted", false, "CENTER")
+	menu.hint:SetPoint("CENTER", menu, "BOTTOM", 0, FOOT / 2)
+	menu.hint:SetText("Left-click: summon     Right-click: target")
 
 	buttons = {}
 	for i = 1, MAX_MEMBERS do
-		local b = UI.Button(menu, "", BTN_W, BTN_H, nil, false, nil, "SecureActionButtonTemplate")
+		local b = CreateFrame("Button", nil, menu, "SecureActionButtonTemplate")
 		b:RegisterForClicks("AnyUp", "AnyDown")
-		b.label:ClearAllPoints()
-		b.label:SetPoint("LEFT", 8, 0)
+		b.bg = b:CreateTexture(nil, "BACKGROUND")
+		b.bg:SetAllPoints()
+		local function Rest() b.bg:SetColorTexture(TILE.r, TILE.g, TILE.b, 1) end
+		Rest()
+		b:HookScript("OnEnter", function() b.bg:SetColorTexture(TILE_HOVER.r, TILE_HOVER.g, TILE_HOVER.b, 1) end)
+		b:HookScript("OnLeave", Rest)
+		b.bar = b:CreateTexture(nil, "ARTWORK")   -- in the class color
+		b.bar:SetPoint("TOPLEFT")
+		b.bar:SetPoint("BOTTOMLEFT")
+		b.bar:SetWidth(2)
+		b.label = UI.Text(b, 12, nil, true, "LEFT")
+		b.label:SetPoint("LEFT", 9, 0)
 		b.label:SetPoint("RIGHT", -40, 0)
-		b.label:SetJustifyH("LEFT")
 		b.label:SetWordWrap(false)
-		b.tag = UI.Text(b, 10, "accent", false, "RIGHT")
-		b.tag:SetPoint("RIGHT", -6, 0)
+		b.tag = UI.Text(b, 10, nil, false, "RIGHT")
+		b.tag:SetPoint("RIGHT", -7, 0)
+		UI.SetRGB(b.tag, ASKED)
 		b:HookScript("PostClick", function(self, button, down)
 			if down or not self.member then return end
 			if button == "LeftButton" then

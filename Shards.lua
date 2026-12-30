@@ -1,4 +1,4 @@
--- Pytte Lock - shard cleanup: keeps your Soul Shards at the number you choose
+-- Lock Forever - shard cleanup: keeps your Soul Shards at the number you choose
 -- by deleting one extra each time you press a movement key (or any key).
 --
 -- The game lets an addon delete an item only inside a real key press or
@@ -151,7 +151,7 @@ function M:Enable()
 		cfg.imported = true
 	end
 	if cfg.enabled and OtherDeleter() then
-		ns.Print("Soul Shard Auto Deleter is on too. Pytte Lock now deletes extra shards (keeping "
+		ns.Print("Soul Shard Auto Deleter is on too. Lock Forever now deletes extra shards (keeping "
 			.. cfg.keep .. "), so you can turn that addon off.")
 	end
 end
