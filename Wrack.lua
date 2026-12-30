@@ -383,13 +383,13 @@ local function ChannelTimes()
 	return startMs / 1000, endMs / 1000
 end
 
-ns.On("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spellID)
+ns.OnPlayer("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spellID)
 	if unit ~= "player" or not ns.Readable(spellID) then return end
 	Record(spellID)
 end)
 
 -- A DoT goes to the enemy targeted when its cast starts, not when it ends.
-ns.On("UNIT_SPELLCAST_SENT", function(unit, _, _, spellID)
+ns.OnPlayer("UNIT_SPELLCAST_SENT", function(unit, _, _, spellID)
 	if unit ~= "player" or not ns.Readable(spellID) then return end
 	local name = ns.SpellName(spellID)
 	if name and byName[name] then casting[spellID] = TargetSet(true) end
@@ -397,10 +397,10 @@ end)
 local function Dropped(unit, _, spellID)
 	if unit == "player" and ns.Readable(spellID) then casting[spellID] = nil end
 end
-ns.On("UNIT_SPELLCAST_FAILED", Dropped)
-ns.On("UNIT_SPELLCAST_INTERRUPTED", Dropped)
+ns.OnPlayer("UNIT_SPELLCAST_FAILED", Dropped)
+ns.OnPlayer("UNIT_SPELLCAST_INTERRUPTED", Dropped)
 
-ns.On("UNIT_SPELLCAST_CHANNEL_START", function(unit, _, spellID)
+ns.OnPlayer("UNIT_SPELLCAST_CHANNEL_START", function(unit, _, spellID)
 	if unit ~= "player" or not ns.Readable(spellID) or spellID ~= WRACK then return end
 	local cs, ce = ChannelTimes()
 	if not cs then cs = GetTime(); ce = cs + 6 end
@@ -410,7 +410,7 @@ ns.On("UNIT_SPELLCAST_CHANNEL_START", function(unit, _, spellID)
 	M.Start(cs, ce, set)
 end)
 
-ns.On("UNIT_SPELLCAST_CHANNEL_UPDATE", function(unit)
+ns.OnPlayer("UNIT_SPELLCAST_CHANNEL_UPDATE", function(unit)
 	if unit ~= "player" or not chan or chan.test then return end
 	local _, ce = ChannelTimes()
 	if ce and math.abs(ce - chan.ce) > 0.01 then
@@ -419,7 +419,7 @@ ns.On("UNIT_SPELLCAST_CHANNEL_UPDATE", function(unit)
 	end
 end)
 
-ns.On("UNIT_SPELLCAST_CHANNEL_STOP", function(unit)
+ns.OnPlayer("UNIT_SPELLCAST_CHANNEL_STOP", function(unit)
 	if unit == "player" and chan and not chan.test then M.Stop() end
 end)
 

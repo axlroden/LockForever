@@ -96,7 +96,7 @@ local function ChannelTimes()
 	return startMs / 1000, endMs / 1000, spellID
 end
 
-ns.On("UNIT_SPELLCAST_CHANNEL_START", function(unit, _, spellID)
+ns.OnPlayer("UNIT_SPELLCAST_CHANNEL_START", function(unit, _, spellID)
 	if unit ~= "player" or not ns.Get("ticks.enabled") or not ns.Readable(spellID) then return end
 	local n = TICKS[spellID]
 	if not n then return end
@@ -108,13 +108,13 @@ ns.On("UNIT_SPELLCAST_CHANNEL_START", function(unit, _, spellID)
 	C_Timer.After(0, function() if chan then Draw() end end)
 end)
 
-ns.On("UNIT_SPELLCAST_CHANNEL_UPDATE", function(unit)
+ns.OnPlayer("UNIT_SPELLCAST_CHANNEL_UPDATE", function(unit)
 	if unit ~= "player" or not chan then return end
 	local cs, ce = ChannelTimes()
 	if ce then chan.ce = ce; Draw() end
 end)
 
-ns.On("UNIT_SPELLCAST_CHANNEL_STOP", function(unit)
+ns.OnPlayer("UNIT_SPELLCAST_CHANNEL_STOP", function(unit)
 	if unit ~= "player" then return end
 	chan = nil
 	Clear()

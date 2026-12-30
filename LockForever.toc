@@ -3,7 +3,7 @@
 ## Notes: A highly opinionated warlock addon, built around how I play: a panel with your stones, shards, demons and stats, a summon queue (123), proc bar, Wrack bar, channel ticks and boss debuffs.
 ## Author: Pytte
 ## Version: 0.1.0
-## IconTexture: Interface\Icons\Spell_Shadow_SoulGem
+## IconTexture: Interface\AddOns\LockForever\Icon.tga
 ## SavedVariables: LockForeverDB
 ## OptionalDeps: NaowhForever, NaowhForever_QoL
 ## X-Category: Class

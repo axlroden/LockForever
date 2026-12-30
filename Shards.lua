@@ -30,6 +30,13 @@ local BUSY = { "MailFrame", "SendMailFrame", "TradeFrame", "BankFrame", "Merchan
 local readyAt = GetTime() + LOAD_WAIT
 local lastDelete = 0
 M.deleted = 0
+-- A bag scan reads every slot (a new table each), and movement keys are
+-- pressed all the time. Once a scan finds nothing to delete, presses skip the
+-- scan until a bag event or a setting change says the bags may differ, or
+-- RESCAN seconds have passed.
+local RESCAN = 5
+local settled, settledAt = false, 0
+local function Unsettle() settled = false end
 
 local function LastBag()
 	local last = 4
@@ -97,8 +104,12 @@ local function DeleteOne()
 	if now < readyAt or now - lastDelete < THROTTLE then return end
 	if InCombatLockdown() and not cfg.inCombat then return end
 	if CursorHasItem() or Busy() then return end
+	if settled and now - settledAt < RESCAN then return end
 	local total, pick, unknown = FindShards(cfg.keepSoulBag)
-	if unknown or total <= (cfg.keep or 0) or not pick then return end
+	if unknown or total <= (cfg.keep or 0) or not pick then
+		settled, settledAt = not unknown, now
+		return
+	end
 	local bag, slot, stack = pick[1], pick[2], pick[3]
 
 	lastDelete = now
@@ -156,4 +167,9 @@ function M:Enable()
 	end
 end
 
-ns.On("PLAYER_ENTERING_WORLD", function() readyAt = GetTime() + LOAD_WAIT end)
+function M:Apply() Unsettle() end   -- the number kept or the soul bag rule may have changed
+
+ns.On("PLAYER_ENTERING_WORLD", function() readyAt = GetTime() + LOAD_WAIT; Unsettle() end)
+ns.On("BAG_UPDATE", Unsettle)
+ns.On("BAG_UPDATE_DELAYED", Unsettle)
+ns.On("ITEM_LOCK_CHANGED", Unsettle)   -- a locked stack isn't counted; unlocked it is

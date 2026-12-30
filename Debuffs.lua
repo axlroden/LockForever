@@ -426,9 +426,9 @@ local function Retarget()
 end
 
 ns.On("PLAYER_TARGET_CHANGED", Retarget)
-ns.On("UNIT_AURA", function(unit) if unit == "target" and engine == false then Update() end end)
-ns.On("UNIT_FLAGS", function(unit) if unit == "target" then Update() end end)
-ns.On("UNIT_HEALTH", function(unit) if unit == "target" and ns.Readable(UnitIsDead("target")) and UnitIsDead("target") then Update() end end)
+ns.OnUnit("UNIT_AURA", function(unit) if unit == "target" and engine == false then Update() end end, "target")
+ns.OnUnit("UNIT_FLAGS", function(unit) if unit == "target" then Update() end end, "target")
+ns.OnUnit("UNIT_HEALTH", function(unit) if unit == "target" and ns.Readable(UnitIsDead("target")) and UnitIsDead("target") then Update() end end, "target")
 ns.On("PLAYER_REGEN_ENABLED", function()
 	if pending then pending = false; Build(); M:Apply() end
 	Update()

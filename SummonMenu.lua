@@ -105,7 +105,7 @@ function ns.ToggleSummonMenu(anchor)
 	menu:Show()
 end
 
-ns.On("GROUP_ROSTER_UPDATE", function() if menu and menu:IsShown() then Populate() end end)
+ns.OnRoster(function() if menu and menu:IsShown() then Populate() end end)
 
 function M:Init()
 	menu = UI.Box(UIParent, true)

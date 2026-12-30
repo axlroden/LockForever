@@ -146,15 +146,18 @@ local function BuffPercent(aura, fixed)
 	return rank > 0 and rank * 2 or 10
 end
 
--- The buffs raising this school's damage: total multiplier and { label, % } list.
-local function SchoolBuffs(school)
-	local mult, list = 1, {}
-	for _, b in ipairs(SCHOOL_BUFFS[school] or {}) do
+-- The buffs raising this school's damage: total multiplier, and with a list
+-- given (the tooltip) their { label, % } added to it. The panel, redrawn twice
+-- a second, asks for the multiplier alone.
+local NONE = {}
+local function SchoolBuffs(school, list)
+	local mult = 1
+	for _, b in ipairs(SCHOOL_BUFFS[school] or NONE) do
 		local aura = PlayerAura(b[1])
 		if aura then
 			local pct = BuffPercent(aura, b[3])
 			mult = mult * (1 + pct / 100)
-			list[#list + 1] = { b[2], pct }
+			if list then list[#list + 1] = { b[2], pct } end
 		end
 	end
 	return mult, list
@@ -164,7 +167,7 @@ local function SchoolTooltip(tt, school, label)
 	tt:AddLine(label .. " spell damage", 1, 1, 1)
 	local v = GetSpellBonusDamage(school)
 	if issecret(v) then return tt:AddLine("Hidden right now.", 0.61, 0.65, 0.78) end
-	local mult, list = SchoolBuffs(school)
+	local mult, list = SchoolBuffs(school, {})
 	tt:AddDoubleLine("Spell power", format("%d", v), 0.61, 0.65, 0.78, 1, 1, 1)
 	for _, b in ipairs(list) do tt:AddDoubleLine(b[1], format("+%d%%", b[2]), 0.61, 0.65, 0.78, 0.3, 0.82, 0.48) end
 	if #list == 0 then tt:AddLine("No damage buffs (Demonic Sacrifice, Master Demonologist, Soul Link).", 0.61, 0.65, 0.78, true) end
@@ -295,7 +298,7 @@ local pendingApply
 -- The best stone in your bags, or nil.
 local function BestStone(d)
 	for i = #d.items, 1, -1 do
-		if ns.ItemCount({ d.items[i] }) > 0 then return d.items[i] end
+		if ns.ItemCount(d.items[i]) > 0 then return d.items[i] end
 	end
 end
 
@@ -398,7 +401,7 @@ local StoneTooltip
 
 local function UpdateShards()
 	if not shardIcon:IsShown() then return end
-	local n = ns.ItemCount({ ns.SOUL_SHARD })
+	local n = ns.ItemCount(ns.SOUL_SHARD)
 	shardIcon.icon:SetDesaturated(n == 0)
 	shardIcon.count:SetText(n == 0 and "|cfff870710|r" or tostring(n))
 end
@@ -448,7 +451,7 @@ function StoneTooltip(b)
 	else
 		GameTooltip:AddLine("None in your bags", 0.97, 0.44, 0.44)
 		GameTooltip:AddLine("Click: make one", 0.61, 0.65, 0.78)
-		if ns.ItemCount({ ns.SOUL_SHARD }) == 0 then GameTooltip:AddLine("You have no soul shard.", 0.97, 0.44, 0.44) end
+		if ns.ItemCount(ns.SOUL_SHARD) == 0 then GameTooltip:AddLine("You have no soul shard.", 0.97, 0.44, 0.44) end
 	end
 	if b.canCreate then GameTooltip:AddLine("Right-click: always make one", 0.61, 0.65, 0.78) end
 	if b == weapon and b:GetAttribute("list") then GameTooltip:AddLine("Hover: pick the other stone", 0.61, 0.65, 0.78) end
@@ -540,7 +543,7 @@ local function NewShardIcon(def)
 	f:SetScript("OnEnter", function(self)
 		OwnTooltip(self)
 		GameTooltip:SetText("Soul Shards", 1, 1, 1)
-		Line(GameTooltip, "In your bags", tostring(ns.ItemCount({ ns.SOUL_SHARD })))
+		Line(GameTooltip, "In your bags", tostring(ns.ItemCount(ns.SOUL_SHARD)))
 		if ns.Get("shards.enabled") then Line(GameTooltip, "Extra ones are deleted above", tostring(ns.Get("shards.keep"))) end
 		GameTooltip:Show()
 	end)
@@ -771,10 +774,10 @@ local function BagsChanged()
 end
 ns.On("BAG_UPDATE_DELAYED", BagsChanged)
 ns.On("SPELLS_CHANGED", BagsChanged)
-ns.On("UNIT_INVENTORY_CHANGED", function(unit)   -- a stone went on the weapon
+ns.OnPlayer("UNIT_INVENTORY_CHANGED", function(unit)   -- a stone went on the weapon
 	if unit == "player" and frame and frame:IsShown() then UpdateStones() end
 end)
-ns.On("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spellID)
+ns.OnPlayer("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spellID)
 	if unit ~= "player" or not ns.Readable(spellID) or not (frame and frame:IsShown()) then return end
 	local made
 	for key, b in pairs(stones) do

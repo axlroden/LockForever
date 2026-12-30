@@ -38,13 +38,19 @@ local function Find(key)
 	for i, e in ipairs(queue) do if e.key == key then return e, i end end
 end
 
+-- Every chat line is checked against the keywords, so the list is split once
+-- per keyword setting, not per line. Callers only read it.
+local keywordSource, keywords
 local function Keywords()
-	local list = {}
-	for word in ns.Get("summon.keywords"):gmatch("[^,]+") do
-		word = ns.Trim(word):lower()
-		if word ~= "" then list[#list + 1] = word end
+	local text = ns.Get("summon.keywords")
+	if text ~= keywordSource then
+		keywordSource, keywords = text, {}
+		for word in text:gmatch("[^,]+") do
+			word = ns.Trim(word):lower()
+			if word ~= "" then keywords[#keywords + 1] = word end
+		end
 	end
-	return list
+	return keywords
 end
 
 -- Whether kw stands in msg as whole words: "123 por favor" and "can i get 123"
@@ -197,7 +203,7 @@ local function WhoFor(sentTarget)
 	return Find(ns.NameKey(full)) or { transient = true, name = full, sender = full }
 end
 
-ns.On("UNIT_SPELLCAST_SENT", function(unit, target, castGUID, spellID)
+ns.OnPlayer("UNIT_SPELLCAST_SENT", function(unit, target, castGUID, spellID)
 	if unit ~= "player" or not IsRitual(spellID) then return end
 	local e = WhoFor(ns.Readable(target) and target ~= "" and target or ns.UnitFullName("target"))
 	lastClicked, lastCast = nil, e
@@ -211,11 +217,11 @@ local function Stopped(unit, castGUID, spellID)
 	if ns.Readable(castGUID) then casts[castGUID] = nil end
 	if e and not e.transient and e.status == "summoning" then e.status = "waiting"; Refresh() end
 end
-ns.On("UNIT_SPELLCAST_FAILED", Stopped)
-ns.On("UNIT_SPELLCAST_INTERRUPTED", Stopped)
+ns.OnPlayer("UNIT_SPELLCAST_FAILED", Stopped)
+ns.OnPlayer("UNIT_SPELLCAST_INTERRUPTED", Stopped)
 
 -- Ritual of Summoning went off: mark who it was for, announce and whisper.
-ns.On("UNIT_SPELLCAST_SUCCEEDED", function(unit, castGUID, spellID)
+ns.OnPlayer("UNIT_SPELLCAST_SUCCEEDED", function(unit, castGUID, spellID)
 	if unit ~= "player" or not IsRitual(spellID) then return end
 	local e = ns.Readable(castGUID) and casts[castGUID] or lastCast
 	if ns.Readable(castGUID) then casts[castGUID] = nil end
@@ -231,7 +237,7 @@ ns.On("UNIT_SPELLCAST_SUCCEEDED", function(unit, castGUID, spellID)
 end)
 
 ns.On("PLAYER_REGEN_ENABLED", function() if dirty then Refresh() end end)
-ns.On("GROUP_ROSTER_UPDATE", function() if frame and frame:IsShown() then Changed() end end)
+ns.OnRoster(function() if frame and frame:IsShown() then Changed() end end)
 
 -- Whether you're casting or channeling (hidden counts as casting).
 local function Casting()
